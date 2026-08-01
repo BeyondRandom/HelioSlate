@@ -5,7 +5,9 @@ homeowner-owned SunPower/SunStrong PVS6. It collects authenticated telemetry
 from the gateway on the home LAN, preserves real gaps instead of inventing
 data, and keeps credentials and history on the Windows host computer.
 
-![HelioSlate overview using simulated launch data](docs/images/helioslate-overview.png)
+![HelioSlate overview showing sanitized real household telemetry](docs/images/helioslate-overview.png)
+
+_Sanitized real-system capture; household and device identifiers have been removed._
 
 > [!IMPORTANT]
 > HelioSlate is an independent open-source project. It is not affiliated with,
@@ -24,7 +26,7 @@ data, and keeps credentials and history on the Windows host computer.
 - A self-hosted invitation helper published through an optional Tailscale
   Funnel; the public helper contains instructions but no solar telemetry.
 
-![HelioSlate history using simulated launch data](docs/images/helioslate-history.png)
+![HelioSlate rolling seven-day history using sanitized real household telemetry](docs/images/helioslate-history.png)
 
 ## Compatibility
 
@@ -104,7 +106,7 @@ buckets in Day view, daily yield points in Week and Month views, and weekly
 yield points in Year view. Near-zero dawn/dusk medians and under-observed
 buckets are excluded instead of being allowed to create unstable ratios.
 
-![HelioSlate panel analytics using simulated launch data](docs/images/helioslate-panels.png)
+![HelioSlate live panel analytics using sanitized real microinverter telemetry](docs/images/helioslate-panels.png)
 
 The same panel cards adapt to a compact, touch-friendly mobile layout:
 
@@ -118,7 +120,7 @@ then shows recorded value and a coverage-normalized 30-day pace. These figures
 are estimates, not utility bills, and do not model time-of-use schedules, fixed
 charges, netting rules, or annual true-up adjustments.
 
-![HelioSlate grid value estimates using simulated launch data](docs/images/helioslate-grid.png)
+![HelioSlate grid value estimates using sanitized real household telemetry](docs/images/helioslate-grid.png)
 
 ## Optional household access
 
