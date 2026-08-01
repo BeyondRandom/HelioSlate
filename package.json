@@ -1,0 +1,10 @@
+{
+  "name": "helioslate",
+  "private": true,
+  "version": "0.12.3",
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "test:ui": "npm --prefix frontend run test"
+  }
+}

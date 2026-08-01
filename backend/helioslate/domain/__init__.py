@@ -1,0 +1,2 @@
+"""Normalized HelioSlate domain models."""
+

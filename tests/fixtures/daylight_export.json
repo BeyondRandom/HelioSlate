@@ -1,0 +1,36 @@
+{
+  "gateway": {
+    "/sys/info/model": "PVS6",
+    "/sys/info/hwrev": "6.03",
+    "/sys/info/sw_rev": "2025.01.01.10000"
+  },
+  "live": {
+    "/sys/livedata/time": "1751083345",
+    "/sys/livedata/pv_p": "5.420",
+    "/sys/livedata/pv_en": "40747.871094",
+    "/sys/livedata/net_p": "-3.100",
+    "/sys/livedata/net_en": "6121.330078",
+    "/sys/livedata/site_load_p": "2.320",
+    "/sys/livedata/site_load_en": "46378.734375"
+  },
+  "meters": {
+    "/sys/devices/11/meter/data": {
+      "p3phsumKw": 5.421,
+      "prodMdlNm": "PVS6M0400p",
+      "sn": "MASKED0001",
+      "msmtEps": "2025-06-28T04:10:00Z",
+      "v12V": 248.28,
+      "freqHz": 60.01
+    }
+  },
+  "inverters": {
+    "/sys/devices/21/inverter/data": {
+      "pMppt1Kw": 0.301,
+      "prodMdlNm": "AC_Module",
+      "sn": "MASKED1001",
+      "msmtEps": "2025-06-28T04:10:00Z",
+      "vln3phavgV": 249.54,
+      "freqHz": 60.01
+    }
+  }
+}

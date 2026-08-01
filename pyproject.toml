@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "helioslate"
+version = "0.12.3"
+description = "Private, local-first SunPower PVS6 monitoring dashboard"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+  "cryptography>=45,<47",
+  "fastapi>=0.116,<1",
+  "httpx>=0.28,<1",
+  "keyring>=25.6,<26",
+  "pillow>=11.3,<13",
+  "pydantic-settings>=2.10,<3",
+  "pystray>=0.19.5,<1",
+  "qrcode>=8.2,<9",
+  "sqlalchemy>=2.0.41,<3",
+  "uvicorn[standard]>=0.35,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy>=1.16,<2",
+  "pytest>=8.4,<9",
+  "pytest-asyncio>=1.0,<2",
+  "pytest-cov>=6.2,<8",
+  "ruff>=0.12,<1",
+  "types-qrcode>=8.2,<9",
+]
+build = [
+  "cx-Freeze>=8.4,<9",
+]
+
+[project.scripts]
+helioslate = "helioslate.launcher:main"
+helioslate-probe = "helioslate.cli.probe:main"
+helioslate-capture = "helioslate.cli.capture:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["backend/helioslate"]
+
+[tool.pytest.ini_options]
+addopts = "-q --strict-markers"
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["backend"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["backend", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["helioslate"]
+mypy_path = "backend"
