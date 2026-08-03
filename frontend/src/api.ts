@@ -2,6 +2,13 @@ import type { HistoryLedger, HistoryRange, HistorySample, HistorySeries, Househo
 
 let dashboardRegistration: { id: string; label: string } | null = null;
 
+export class PrivateNetworkUnavailableError extends Error {
+  constructor() {
+    super("HelioSlate could not reach the private household network.");
+    this.name = "PrivateNetworkUnavailableError";
+  }
+}
+
 function currentDashboardRegistration(): { id: string; label: string } {
   if (dashboardRegistration) return dashboardRegistration;
   const storageKey = "helioslate-dashboard-id";
@@ -44,13 +51,21 @@ function currentDashboardRegistration(): { id: string; label: string } {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...init?.headers,
+      },
+    });
+  } catch (error) {
+    // Browsers intentionally do not reveal whether Tailscale is installed or
+    // connected. A failed private-host fetch is the useful signal we can show.
+    if (error instanceof TypeError) throw new PrivateNetworkUnavailableError();
+    throw error;
+  }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(body?.detail ?? `Request failed (${response.status})`);

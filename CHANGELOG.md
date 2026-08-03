@@ -2,6 +2,12 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.12.4 - 2026-08-02
+
+- Replaced opaque browser `Failed to fetch` errors with a readable private-network recovery screen.
+- Added an **Open Tailscale** link, device-specific installation help, and automatic reconnect messaging.
+- Added ten bounded automatic reconnect attempts so stale private pages recover without polling forever.
+
 ## 0.12.3 - Initial public preview
 
 - Added authenticated, GET-only PVS6 telemetry collection.

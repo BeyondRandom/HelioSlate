@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "helioslate"
-version = "0.12.3"
+version = "0.12.4"
 description = "Private, local-first SunPower PVS6 monitoring dashboard"
 readme = "README.md"
 requires-python = ">=3.12"

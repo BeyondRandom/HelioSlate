@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "./api";
+import { api, PrivateNetworkUnavailableError } from "./api";
 import { GridIcon, HistoryIcon, HouseholdIcon, OverviewIcon, PanelsIcon, SunIcon, SystemIcon } from "./components/Icons";
 import { HistoryChart } from "./components/HistoryChart";
 import { PanelPerformanceHistory } from "./components/PanelPerformanceHistory";
@@ -19,6 +19,9 @@ const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
   { page: "household", label: "Household access", icon: HouseholdIcon },
   { page: "system", label: "System", icon: SystemIcon },
 ];
+
+const PRIVATE_NETWORK_RETRY_LIMIT = 10;
+const PRIVATE_NETWORK_RETRY_DELAY_MS = 5_000;
 
 function power(value: number | null): string {
   if (value == null) return "—";
@@ -52,22 +55,35 @@ export default function App() {
   const [remoteSession, setRemoteSession] = useState<RemoteSession | null>(null);
   const [page, setPage] = useState<Page>("overview");
   const [setupOpen, setSetupOpen] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     let active = true;
+    let consecutiveFailures = 0;
+    let timer: number | undefined;
     const refreshSession = () => api.remoteSession()
       .then((session) => {
-        if (active) setRemoteSession(session);
+        if (active) {
+          consecutiveFailures = 0;
+          setRemoteSession(session);
+          setError(null);
+        }
       })
-      .catch((reason: Error) => {
-        if (active) setError(reason.message);
+      .catch((reason: unknown) => {
+        if (active) {
+          consecutiveFailures += 1;
+          setError(reason instanceof Error ? reason : new Error("Private access could not be checked."));
+          if (consecutiveFailures >= PRIVATE_NETWORK_RETRY_LIMIT && timer !== undefined) {
+            window.clearInterval(timer);
+            timer = undefined;
+          }
+        }
       });
     refreshSession();
-    const timer = window.setInterval(refreshSession, 5_000);
+    timer = window.setInterval(refreshSession, PRIVATE_NETWORK_RETRY_DELAY_MS);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      if (timer !== undefined) window.clearInterval(timer);
     };
   }, []);
 
@@ -78,7 +94,28 @@ export default function App() {
       api.ledger().then(setLedger).catch(() => undefined);
       api.panelHistory().then(setPanelHistory).catch(() => undefined);
     };
-    api.snapshot().then(setSnapshot).catch((reason: Error) => setError(reason.message));
+    let snapshotRetry: number | undefined;
+    let snapshotFailures = 0;
+    const loadSnapshot = () => api.snapshot()
+      .then((nextSnapshot) => {
+        snapshotFailures = 0;
+        setSnapshot(nextSnapshot);
+        setError(null);
+        if (snapshotRetry !== undefined) {
+          window.clearInterval(snapshotRetry);
+          snapshotRetry = undefined;
+        }
+      })
+      .catch((reason: unknown) => {
+        snapshotFailures += 1;
+        setError(reason instanceof Error ? reason : new Error("HelioSlate could not load."));
+        if (snapshotFailures >= PRIVATE_NETWORK_RETRY_LIMIT && snapshotRetry !== undefined) {
+          window.clearInterval(snapshotRetry);
+          snapshotRetry = undefined;
+        }
+      });
+    loadSnapshot();
+    snapshotRetry = window.setInterval(loadSnapshot, PRIVATE_NETWORK_RETRY_DELAY_MS);
     refreshHistory();
     api.tariff().then(setTariff).catch(() => undefined);
     api.nodeStatus().then(setNodeStatus).catch(() => undefined);
@@ -88,11 +125,20 @@ export default function App() {
     refreshAccess();
     if (window.location.hash === "#settings") setSetupOpen(true);
     const events = new EventSource("/api/v1/events");
-    events.onmessage = (event) => setSnapshot(JSON.parse(event.data) as Snapshot);
+    let eventFailures = 0;
+    events.onmessage = (event) => {
+      eventFailures = 0;
+      setSnapshot(JSON.parse(event.data) as Snapshot);
+    };
+    events.onerror = () => {
+      eventFailures += 1;
+      if (eventFailures >= PRIVATE_NETWORK_RETRY_LIMIT) events.close();
+    };
     const timer = window.setInterval(refreshHistory, 30_000);
     const accessTimer = window.setInterval(refreshAccess, 5_000);
     return () => {
       events.close();
+      if (snapshotRetry !== undefined) window.clearInterval(snapshotRetry);
       window.clearInterval(timer);
       window.clearInterval(accessTimer);
     };
@@ -101,7 +147,9 @@ export default function App() {
   const updated = useMemo(() => timeAgo(snapshot?.generated_at ?? null), [snapshot]);
 
   if (!remoteSession) {
-    return <main className="loading-screen"><span className="brand-mark"><SunIcon /></span><p>{error || "Checking private access..."}</p></main>;
+    return error instanceof PrivateNetworkUnavailableError
+      ? <PrivateNetworkRecovery />
+      : <main className="loading-screen"><span className="brand-mark"><SunIcon /></span><p>{error?.message || "Checking private access..."}</p></main>;
   }
 
   if (remoteSession.remote && remoteSession.status !== "approved") {
@@ -109,7 +157,9 @@ export default function App() {
   }
 
   if (!snapshot) {
-    return <main className="loading-screen"><span className="brand-mark"><SunIcon /></span><p>{error || "Waking HelioSlate…"}</p></main>;
+    return error instanceof PrivateNetworkUnavailableError
+      ? <PrivateNetworkRecovery />
+      : <main className="loading-screen"><span className="brand-mark"><SunIcon /></span><p>{error?.message || "Waking HelioSlate…"}</p></main>;
   }
 
   const exporting = (snapshot.flow.grid_export_w.value ?? 0) > 0;
@@ -242,6 +292,48 @@ export default function App() {
         }}
       />}
     </div>
+  );
+}
+
+function PrivateNetworkRecovery() {
+  const agent = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/i.test(agent)
+    || (/Macintosh/i.test(agent) && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(agent);
+  const installUrl = isIOS
+    ? "https://tailscale.com/download/ios"
+    : isAndroid
+      ? "https://tailscale.com/download/android"
+      : "https://tailscale.com/download";
+  const installLabel = isIOS
+    ? "Install Tailscale for iPhone or iPad"
+    : isAndroid
+      ? "Install Tailscale for Android"
+      : "Download Tailscale";
+
+  return (
+    <main className="loading-screen private-network-screen">
+      <section className="private-network-card" role="alert" aria-live="polite">
+        <span className="brand-mark"><SunIcon /></span>
+        <p className="eyebrow">Private household connection</p>
+        <h1>Turn on Tailscale</h1>
+        <p className="private-network-lead">
+          HelioSlate cannot reach the household computer. Open Tailscale on this device,
+          switch it on, and confirm it says <strong>Connected</strong>.
+        </p>
+        <p className="private-network-auto">
+          This page will try reconnecting automatically for about one minute. If it remains open after that,
+          turn on Tailscale and reopen HelioSlate.
+        </p>
+        <div className="private-network-actions">
+          <a className="primary-button" href="tailscale://">Open Tailscale</a>
+          <a className="secondary-button" href={installUrl} target="_blank" rel="noreferrer">{installLabel}</a>
+        </div>
+        <p className="private-network-help">
+          If Tailscale is already connected, make sure the household computer is awake and HelioSlate is running.
+        </p>
+      </section>
+    </main>
   );
 }
 
