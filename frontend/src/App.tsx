@@ -9,7 +9,7 @@ import { PowerFlow } from "./components/PowerFlow";
 import { SetupDialog } from "./components/SetupDialog";
 import type { Device, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, RemoteSession, Snapshot, TariffSettings } from "./types";
 
-type Page = "overview" | "history" | "grid" | "panels" | "microinverters" | "household" | "system";
+type Page = "overview" | "history" | "grid" | "panels" | "household" | "system";
 type EmailDraft = { to: string; subject: string; body: string; mailtoUrl: string };
 
 const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
@@ -17,7 +17,6 @@ const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
   { page: "history", label: "History", icon: HistoryIcon },
   { page: "grid", label: "Grid exchange", icon: GridIcon },
   { page: "panels", label: "Panels", icon: PanelsIcon },
-  { page: "microinverters", label: "Microinverters", icon: PanelsIcon },
   { page: "household", label: "Household access", icon: HouseholdIcon },
   { page: "system", label: "System", icon: SystemIcon },
 ];
@@ -270,13 +269,6 @@ export default function App() {
           />
         )}
         {page === "panels" && <Panels devices={snapshot.inverters} history={panelHistory} />}
-        {page === "microinverters" && (
-          <FleetHealthDashboard
-            mode="microinverters"
-            historyToken={history[history.length - 1]?.timestamp ?? null}
-            showDevices
-          />
-        )}
         {page === "household" && isRemote && (
           <RemoteHousehold session={remoteSession} householdName={nodeStatus?.server_name || "HelioSlate household"} />
         )}
@@ -663,7 +655,7 @@ function Panels({ devices, history }: { devices: Device[]; history: PanelHistory
   const series = new Map(history?.devices.map((device) => [device.id, device]) ?? []);
   return (
     <div className="section-page">
-      <section className="panel-summary glass-card"><div><p className="eyebrow">Microinverter inventory</p><h2>{devices.length} known panels</h2><p>Panels remain listed at night and while temporarily silent. Graph gaps mean no sample was collected.</p></div><div><small>Reporting now</small><strong>{reporting.length} / {devices.length}</strong><small>Median {power(median)}</small></div></section>
+      <section className="panel-summary glass-card"><div><p className="eyebrow">Panel + microinverter inventory</p><h2>{devices.length} known channels</h2><p>Each channel is the combined AC output of one panel and its paired microinverter. A weak channel identifies where to investigate, but power alone cannot distinguish shade, panel, wiring, or inverter causes.</p></div><div><small>Reporting now</small><strong>{reporting.length} / {devices.length}</strong><small>Median {power(median)}</small></div></section>
       <div className="panel-grid">
         {devices.map((device, index) => {
           const panelSeries = series.get(device.id);
@@ -692,8 +684,6 @@ function Panels({ devices, history }: { devices: Device[]; history: PanelHistory
         })}
       </div>
       <FleetHealthDashboard
-        mode="panels"
-        historyToken={history?.generated_at ?? history?.end ?? null}
         showDevices
       />
       {!devices.length && <section className="glass-card empty-state"><PanelsIcon /><h2>No inverter data yet</h2><p>Panel cards will appear after authenticated discovery finds inverter objects.</p></section>}

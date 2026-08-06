@@ -4,8 +4,6 @@ import type { HistoryRange, PanelPerformanceSeries } from "../types";
 import { PanelPerformanceHistory } from "./PanelPerformanceHistory";
 
 interface Props {
-  mode: "panels" | "microinverters";
-  historyToken: string | null;
   showDevices?: boolean;
 }
 
@@ -18,6 +16,32 @@ const labels: Record<HistoryRange, string> = {
   month: "30 days",
   year: "365 days",
 };
+const refreshAfterMs: Record<HistoryRange, number> = {
+  day: 60_000,
+  week: 2 * 60_000,
+  month: 5 * 60_000,
+  year: 5 * 60_000,
+};
+const minimumBaselineBuckets = 14;
+const performanceCache = new Map<HistoryRange, {
+  series: PanelPerformanceSeries;
+  fetchedAt: number;
+}>();
+const performanceRequests = new Map<HistoryRange, Promise<PanelPerformanceSeries>>();
+let rememberedRange: HistoryRange = "month";
+
+function requestPerformance(range: HistoryRange): Promise<PanelPerformanceSeries> {
+  const pending = performanceRequests.get(range);
+  if (pending) return pending;
+  const request = api.panelPerformance(range).then((series) => {
+    performanceCache.set(range, { series, fetchedAt: Date.now() });
+    return series;
+  }).finally(() => {
+    performanceRequests.delete(range);
+  });
+  performanceRequests.set(range, request);
+  return request;
+}
 
 function median(values: number[]): number | null {
   if (!values.length) return null;
@@ -28,21 +52,50 @@ function median(values: number[]): number | null {
     : (ordered[middle - 1] + ordered[middle]) / 2;
 }
 
-export function FleetHealthDashboard({ mode, historyToken, showDevices = false }: Props) {
-  const [range, setRange] = useState<HistoryRange>("month");
-  const [series, setSeries] = useState<PanelPerformanceSeries | null>(null);
-  const [loading, setLoading] = useState(true);
+export function FleetHealthDashboard({ showDevices = false }: Props) {
+  const initialCache = performanceCache.get(rememberedRange);
+  const [range, setRange] = useState<HistoryRange>(rememberedRange);
+  const [series, setSeries] = useState<PanelPerformanceSeries | null>(initialCache?.series ?? null);
+  const [loading, setLoading] = useState(!initialCache);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   useEffect(() => {
     let current = true;
-    setLoading(true);
-    api.panelPerformance(range)
-      .then((result) => { if (current) setSeries(result); })
-      .catch(() => { if (current) setSeries(null); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
-  }, [historyToken, range]);
+    const refreshIfStale = () => {
+      if (document.visibilityState !== "visible") return;
+      const cached = performanceCache.get(range);
+      if (cached) {
+        setSeries(cached.series);
+        setLoading(false);
+        if (Date.now() - cached.fetchedAt < refreshAfterMs[range]) return;
+      } else {
+        setLoading(true);
+      }
+      requestPerformance(range)
+        .then((result) => { if (current) setSeries(result); })
+        .catch(() => { if (current && !cached) setSeries(null); })
+        .finally(() => { if (current) setLoading(false); });
+    };
+    refreshIfStale();
+    const interval = window.setInterval(refreshIfStale, 30_000);
+    window.addEventListener("focus", refreshIfStale);
+    document.addEventListener("visibilitychange", refreshIfStale);
+    return () => {
+      current = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshIfStale);
+      document.removeEventListener("visibilitychange", refreshIfStale);
+    };
+  }, [range]);
+
+  const selectRange = (nextRange: HistoryRange) => {
+    rememberedRange = nextRange;
+    const cached = performanceCache.get(nextRange);
+    setRange(nextRange);
+    setSeries(cached?.series ?? null);
+    setLoading(!cached);
+    setActiveIndex(null);
+  };
 
   const model = useMemo(() => {
     if (!series) return null;
@@ -97,7 +150,7 @@ export function FleetHealthDashboard({ mode, historyToken, showDevices = false }
     const baseline = median(baselineWindow.map((point) => point.yieldPercent as number));
     const recent = median(recentWindow.map((point) => point.yieldPercent as number));
     const longRange = series.period === "month" || series.period === "year";
-    const healthIndex = longRange && baseline && recent != null && qualifying.length >= 14
+    const healthIndex = longRange && baseline && recent != null && qualifying.length >= minimumBaselineBuckets
       ? recent / baseline * 100
       : null;
     return {
@@ -108,6 +161,8 @@ export function FleetHealthDashboard({ mode, historyToken, showDevices = false }
       medianYield: median(yieldValues),
       medianReporting: median(reportingValues),
       healthIndex,
+      qualifyingBuckets: qualifying.length,
+      supportsBaseline: longRange,
       y,
     };
   }, [series]);
@@ -125,10 +180,14 @@ export function FleetHealthDashboard({ mode, historyToken, showDevices = false }
     });
     setActiveIndex(nearest);
   };
-  const healthLabel = model?.healthIndex == null
-    ? "Learning baseline"
-    : model.healthIndex < 90 ? "Sustained relative decline" : model.healthIndex < 96 ? "Watch relative trend" : "Stable channel balance";
-  const title = mode === "panels" ? "Panel output health" : "Microinverter operational evidence";
+  const baselineUnit = range === "year" ? "weeks" : "days";
+  const remainingBaselineBuckets = Math.max(0, minimumBaselineBuckets - (model?.qualifyingBuckets ?? 0));
+  const healthLabel = !model?.supportsBaseline
+    ? "Choose 30 or 365 days"
+    : model.healthIndex == null
+      ? `Need ${remainingBaselineBuckets} more recorded ${baselineUnit}`
+      : model.healthIndex < 90 ? "Recent balance declined" : model.healthIndex < 96 ? "Recent balance lower" : "Recent balance stable";
+  const title = "Panel + microinverter channel health";
 
   return <>
     <section className="fleet-health glass-card">
@@ -136,19 +195,17 @@ export function FleetHealthDashboard({ mode, historyToken, showDevices = false }
         <div>
           <p className="eyebrow">Observed performance over time</p>
           <h2>{title}</h2>
-          <p>{mode === "panels"
-            ? "Normalized yield compares each panel channel with the household median during identical observed intervals. It cannot distinguish shade, debris, wiring, module, or inverter causes."
-            : "Reporting continuity and normalized channel output use only telemetry the PVS actually supplied. Missing diagnostics remain unavailable rather than inferred."}</p>
+          <p>Normalized yield compares each combined panel/microinverter AC-output channel with the household median during identical observed intervals. It can identify an underperforming channel, but cannot distinguish shade, debris, wiring, panel, or inverter causes.</p>
         </div>
         <div className="period-tabs" role="group" aria-label={`${title} period`}>
-          {ranges.map((item) => <button key={item} className={range === item ? "active" : ""} onClick={() => setRange(item)}>{labels[item]}</button>)}
+          {ranges.map((item) => <button key={item} className={range === item ? "active" : ""} onClick={() => selectRange(item)}>{labels[item]}</button>)}
         </div>
       </div>
       <div className="health-summary-strip">
         <div><span>Fleet normalized yield</span><strong>{model?.medianYield == null ? "—" : `${model.medianYield.toFixed(1)}%`}</strong></div>
         <div><span>Relative reporting continuity</span><strong>{model?.medianReporting == null ? "—" : `${model.medianReporting.toFixed(0)}%`}</strong></div>
-        <div><span>Fleet-balance baseline</span><strong>{model?.healthIndex == null ? "—" : `${model.healthIndex.toFixed(1)}%`}</strong></div>
-        <div><span>Status</span><strong className={model?.healthIndex != null && model.healthIndex < 90 ? "low" : ""}>{healthLabel}</strong></div>
+        <div><span>Recent vs earlier yield</span><strong>{model?.healthIndex == null ? "—" : `${model.healthIndex.toFixed(1)}%`}</strong></div>
+        <div><span>Trend status</span><strong className={model?.healthIndex != null && model.healthIndex < 90 ? "low" : ""}>{healthLabel}</strong></div>
       </div>
       <div className={`history-inspection-rail${active ? " active" : ""}`} role="status">
         {active ? <>
@@ -173,8 +230,8 @@ export function FleetHealthDashboard({ mode, historyToken, showDevices = false }
         {loading && !series && <div className="chart-empty">Loading observed health evidence…</div>}
         {!loading && !model?.points.length && <div className="chart-empty">No comparable observations in this range</div>}
       </div>
-      <p className="panel-history-footnote">A 100% normalized yield tracks the household median. Fleet-balance baseline status is available only for 30- and 365-day ranges after at least 14 qualifying buckets; no missing interval is filled or extrapolated.</p>
+      <p className="panel-history-footnote">A 100% normalized yield tracks the household median. The recent-vs-earlier comparison is deterministic—not AI—and starts after 14 qualifying daily buckets in the 30-day view or 14 qualifying weekly buckets in the 365-day view. Missing intervals are omitted.</p>
     </section>
-    {showDevices && <PanelPerformanceHistory range={range} series={series} loading={loading} context={mode} />}
+    {showDevices && <PanelPerformanceHistory range={range} series={series} loading={loading} />}
   </>;
 }

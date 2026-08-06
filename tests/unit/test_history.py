@@ -1,4 +1,6 @@
+import csv
 from datetime import UTC, datetime, timedelta
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -308,8 +310,10 @@ async def test_week_series_keeps_prior_days_and_excludes_older_data(
     )
 
 
+@pytest.mark.parametrize("period", ["day", "week", "month", "year"])
 async def test_csv_export_contains_system_and_panel_rows_without_inventing_data(
     tmp_path: Path,
+    period: str,
 ) -> None:
     store = HistoryStore(tmp_path / "history.db")
     snapshot = await FixtureAdapter("192.168.1.100").snapshot()
@@ -319,11 +323,21 @@ async def test_csv_export_contains_system_and_panel_rows_without_inventing_data(
     snapshot.generated_at = datetime.now(UTC).replace(second=5, microsecond=0)
     store.record(snapshot)
 
-    exported = store.export_csv("day")
+    exported = store.export_csv(period)
     lines = exported.splitlines()
     assert lines[0].startswith("record_type,range,interval_start_local")
-    assert any(line.startswith("system,day,") for line in lines[1:])
-    assert any(",Panel 01," in line for line in lines[1:])
-    assert any(",Panel 02," in line for line in lines[1:])
-    assert "relative_yield_percent" in lines[0]
+    rows = list(csv.DictReader(StringIO(exported)))
+    assert rows
+    assert all(None not in row for row in rows)
+    assert any(
+        row["record_type"] == "system" and row["range"] == period
+        for row in rows
+    )
+    panel_rows = [row for row in rows if row["record_type"] == "panel"]
+    assert any(row["panel_label"] == "Panel 01" for row in panel_rows)
+    assert any(row["panel_label"] == "Panel 02" for row in panel_rows)
+    assert any(row["panel_kwh"] for row in panel_rows)
+    assert any(row["median_panel_kwh"] for row in panel_rows)
+    assert any(row["relative_yield_percent"] for row in panel_rows)
+    assert any(row["observed_panel_minutes"] for row in panel_rows)
     assert "missing samples are blank" in exported

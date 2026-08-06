@@ -2,6 +2,23 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.13.2 - 2026-08-06
+
+- Removed the duplicate Microinverters page because the PVS exposes one combined
+  AC-output channel for each panel/microinverter pair, not independent panel and
+  inverter production measurements.
+- Clarified the Panels health views so underperformance is treated as a channel
+  investigation signal rather than a diagnosis of a specific component.
+- Removed stretched partial-bucket endpoint markers that appeared as stray
+  hollow dots at the right edge of History charts.
+- Cached panel-channel performance by timescale so reopening Panels renders
+  immediately, then refreshes quietly on a bounded visible-page cadence.
+- Replaced ambiguous "learning baseline" language with the exact recorded-bucket
+  requirement and a deterministic recent-versus-earlier yield description.
+- Documented the History CSV schema and verified Day, Week, Month, and Year
+  exports as parseable CSVs containing both system and panel/microinverter
+  channel measurements without filling collection gaps.
+
 ## 0.13.1 - 2026-08-06
 
 - Added dedicated panel and microinverter health views with conservative,

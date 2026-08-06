@@ -28,6 +28,25 @@ _Sanitized real-system capture; household and device identifiers have been remov
 
 ![HelioSlate rolling seven-day history using sanitized real household telemetry](docs/images/helioslate-history.png)
 
+### History CSV exports
+
+The **Export Day/Week/Month/Year CSV** button downloads the selected rolling
+window using the same bucket size as the visible chart. Each standards-compliant
+CSV contains:
+
+- `system` rows for observed solar production, household use, grid import, grid
+  export, and coverage;
+- `panel` rows for every known panel/microinverter AC-output channel, including
+  its masked serial, model, observed energy, household-median channel energy,
+  relative yield, and observed sample minutes; and
+- explicit blank measurements and notes where HelioSlate did not collect data.
+
+On the supported PVS6 interface, a panel and its attached microinverter are
+reported as one combined AC-output channel. HelioSlate therefore cannot export
+independent panel-only and microinverter-only production measurements, and the
+CSV does not pretend that it can. Current inventory temperature is also omitted
+because historical temperature samples are not presently stored.
+
 ## Compatibility
 
 HelioSlate is currently tested with a homeowner-owned PVS6 that exposes the

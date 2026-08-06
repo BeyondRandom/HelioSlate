@@ -150,18 +150,11 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
           };
         })
       : [];
-    const partialDots = points.filter((point) => point.is_partial).map((point) => ({
-      x: ((Date.parse(point.timestamp) - startMs) / Math.max(1, endMs - startMs)) * width,
-      solar: point.solar_kwh == null ? null : height - (Math.max(0, point.solar_kwh) / maximum) * height,
-      home: point.home_kwh == null ? null : height - (Math.max(0, point.home_kwh) / maximum) * height,
-      export: point.grid_export_kwh == null ? null : height - (Math.max(0, point.grid_export_kwh) / maximum) * height,
-    }));
     return {
       points,
       maximum,
       ticks,
       dots,
-      partialDots,
       startMs,
       endMs,
       solar: lineSegments(points, "solar_kwh", startMs, endMs, maximum, bucketMs),
@@ -294,9 +287,6 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
           {model?.dots.map((dot, index) => dot.solar == null || dot.partial ? null : <circle key={`sd-${index}`} cx={dot.x} cy={dot.solar} r="2.4" className="chart-dot solar-dot" />)}
           {model?.dots.map((dot, index) => dot.home == null || dot.partial ? null : <circle key={`hd-${index}`} cx={dot.x} cy={dot.home} r="2.4" className="chart-dot home-dot" />)}
           {model?.dots.map((dot, index) => dot.export == null || dot.partial ? null : <circle key={`ed-${index}`} cx={dot.x} cy={dot.export} r="2.4" className="chart-dot export-dot" />)}
-          {model?.partialDots.map((dot, index) => dot.solar == null ? null : <circle key={`ps-${index}`} cx={dot.x} cy={dot.solar} r="4" className="chart-partial-dot solar" />)}
-          {model?.partialDots.map((dot, index) => dot.home == null ? null : <circle key={`ph-${index}`} cx={dot.x} cy={dot.home} r="4" className="chart-partial-dot home" />)}
-          {model?.partialDots.map((dot, index) => dot.export == null ? null : <circle key={`pe-${index}`} cx={dot.x} cy={dot.export} r="4" className="chart-partial-dot export" />)}
           {activeX != null && activeY && (
             <>
               <line className="history-hover-crosshair" x1={activeX} y1="0" x2={activeX} y2={height} />

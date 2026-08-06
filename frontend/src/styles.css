@@ -402,15 +402,6 @@ h2 { margin-bottom: 0; font-size: 18px; font-weight: 620; letter-spacing: -0.025
 .history-hover-dot.solar { fill: var(--solar); }
 .history-hover-dot.home { fill: var(--home); }
 .history-hover-dot.export { fill: var(--export); }
-.chart-partial-dot {
-  fill: var(--panel);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-.chart-partial-dot.solar { stroke: var(--solar); }
-.chart-partial-dot.home { stroke: var(--home); }
-.chart-partial-dot.export { stroke: var(--export); }
-
 .fleet-health { display: grid; gap: 22px; padding: 28px; }
 .health-summary-strip {
   display: grid;

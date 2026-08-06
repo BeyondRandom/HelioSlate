@@ -5,7 +5,6 @@ interface Props {
   range: HistoryRange;
   series: PanelPerformanceSeries | null;
   loading: boolean;
-  context?: "panels" | "microinverters";
 }
 
 type PanelSeries = PanelPerformanceSeries["devices"][number];
@@ -259,7 +258,7 @@ function EfficiencyTrend({
   );
 }
 
-export function PanelPerformanceHistory({ range, series, loading, context = "microinverters" }: Props) {
+export function PanelPerformanceHistory({ range, series, loading }: Props) {
   const comparable = series?.devices.filter(
     (panel) => panel.range_relative_yield_percent != null,
   ).length ?? 0;
@@ -267,17 +266,15 @@ export function PanelPerformanceHistory({ range, series, loading, context = "mic
     <section className="panel-history-section glass-card">
       <div className="panel-history-heading">
         <div>
-          <p className="eyebrow">{context === "panels" ? "Individual panel evidence" : "Microinverter channel evidence"}</p>
-          <h2>{context === "panels" ? "Panel trends over time" : "Relative yield by microinverter"}</h2>
+          <p className="eyebrow">Individual channel evidence</p>
+          <h2>Panel + microinverter trends</h2>
           <p>
-            The line compares each {context === "microinverters" ? "microinverter channel’s" : "panel’s"} energy with the household median
-            during the same observed daylight intervals. A 100% line tracks the
-            median; gaps remain uncollected time.
+            The PVS reports one AC-output channel for each paired panel and microinverter. The line compares that combined output with the household median during the same observed daylight intervals. A 100% line tracks the median; gaps remain uncollected time.
           </p>
         </div>
         <div className="panel-history-summary">
           <strong>{comparable} / {series?.devices.length ?? 0}</strong>
-          <span>{context === "microinverters" ? "comparable channels" : "comparable panels"}</span>
+          <span>comparable channels</span>
           <small>{rangeLabels[range]}</small>
         </div>
       </div>
@@ -331,12 +328,11 @@ export function PanelPerformanceHistory({ range, series, loading, context = "mic
         </div>
       ) : (
         <div className="panel-history-loading">
-          {context === "microinverters" ? "Microinverter history" : "Panel history"} will appear after HelioSlate records microinverter samples.
+          Channel history will appear after HelioSlate records microinverter samples.
         </div>
       )}
       <p className="panel-history-footnote">
-        Relative yield is a field-comparison indicator, not laboratory conversion
-        efficiency. The 30-day pace always means 30 repetitions of the recorded
+        Relative yield is a field-comparison indicator, not separate panel health or inverter conversion efficiency. The 30-day pace always means 30 repetitions of the recorded
         rolling 24-hour total—not the remainder of the calendar month.
       </p>
     </section>
