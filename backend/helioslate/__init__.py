@@ -1,3 +1,3 @@
 """HelioSlate local solar monitoring application."""
 
-__version__ = "0.12.4"
+__version__ = "0.13.1"

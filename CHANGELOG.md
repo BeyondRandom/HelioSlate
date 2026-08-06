@@ -2,6 +2,16 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.13.1 - 2026-08-06
+
+- Added dedicated panel and microinverter health views with conservative,
+  evidence-based rolling trend indicators.
+- Added interactive crosshair values to the Overview energy chart.
+- Fixed synthetic zero endpoints in incomplete history buckets while preserving
+  measured zeroes and genuine collection gaps.
+- Added the HelioSlate sun favicon and a visible application version in the
+  desktop sidebar.
+
 ## 0.12.4 - 2026-08-02
 
 - Replaced opaque browser `Failed to fetch` errors with a readable private-network recovery screen.

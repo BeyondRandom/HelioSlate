@@ -309,11 +309,16 @@ export type HistoryRange = "day" | "week" | "month" | "year";
 
 export interface HistorySeriesPoint {
   timestamp: string;
-  solar_kwh: number;
-  home_kwh: number;
-  grid_import_kwh: number;
-  grid_export_kwh: number;
+  solar_kwh: number | null;
+  home_kwh: number | null;
+  grid_import_kwh: number | null;
+  grid_export_kwh: number | null;
   coverage_seconds: number;
+  solar_coverage_seconds: number;
+  home_coverage_seconds: number;
+  grid_import_coverage_seconds: number;
+  grid_export_coverage_seconds: number;
+  is_partial: boolean;
 }
 
 export interface HistorySeries {

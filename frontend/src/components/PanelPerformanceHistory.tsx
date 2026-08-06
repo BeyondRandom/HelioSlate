@@ -5,6 +5,7 @@ interface Props {
   range: HistoryRange;
   series: PanelPerformanceSeries | null;
   loading: boolean;
+  context?: "panels" | "microinverters";
 }
 
 type PanelSeries = PanelPerformanceSeries["devices"][number];
@@ -67,6 +68,36 @@ function performanceTone(relativeYield: number | null): {
   if (delta >= 10) return { className: "high", label: `${delta}% above median` };
   if (delta > 3) return { className: "high", label: `${delta}% above median` };
   return { className: "normal", label: "Tracking median" };
+}
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const ordered = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(ordered.length / 2);
+  return ordered.length % 2
+    ? ordered[middle]
+    : (ordered[middle - 1] + ordered[middle]) / 2;
+}
+
+function longTermTone(panel: PanelSeries, range: HistoryRange) {
+  if (range !== "month" && range !== "year") {
+    return performanceTone(panel.range_relative_yield_percent);
+  }
+  const values = panel.points
+    .map((point) => point.relative_yield_percent)
+    .filter((value): value is number => value != null);
+  if (values.length < 14) return { className: "unavailable", label: "Learning self baseline" };
+  const window = Math.max(4, Math.floor(values.length / 3));
+  const baseline = median(values.slice(0, window));
+  const recent = median(values.slice(-window));
+  if (baseline == null || recent == null || baseline <= 0) {
+    return { className: "unavailable", label: "Learning self baseline" };
+  }
+  const index = recent / baseline * 100;
+  if (index < 90) return { className: "low", label: `${Math.round(100 - index)}% below own baseline` };
+  if (index < 96) return { className: "watch", label: `${Math.round(100 - index)}% below own baseline` };
+  if (index > 106) return { className: "high", label: `${Math.round(index - 100)}% above own baseline` };
+  return { className: "normal", label: "Stable vs own baseline" };
 }
 
 function EfficiencyTrend({
@@ -228,7 +259,7 @@ function EfficiencyTrend({
   );
 }
 
-export function PanelPerformanceHistory({ range, series, loading }: Props) {
+export function PanelPerformanceHistory({ range, series, loading, context = "microinverters" }: Props) {
   const comparable = series?.devices.filter(
     (panel) => panel.range_relative_yield_percent != null,
   ).length ?? 0;
@@ -236,17 +267,17 @@ export function PanelPerformanceHistory({ range, series, loading }: Props) {
     <section className="panel-history-section glass-card">
       <div className="panel-history-heading">
         <div>
-          <p className="eyebrow">Panel performance over time</p>
-          <h2>Relative yield by microinverter</h2>
+          <p className="eyebrow">{context === "panels" ? "Individual panel evidence" : "Microinverter channel evidence"}</p>
+          <h2>{context === "panels" ? "Panel trends over time" : "Relative yield by microinverter"}</h2>
           <p>
-            The line compares each panel’s energy with the household panel median
+            The line compares each {context === "microinverters" ? "microinverter channel’s" : "panel’s"} energy with the household median
             during the same observed daylight intervals. A 100% line tracks the
             median; gaps remain uncollected time.
           </p>
         </div>
         <div className="panel-history-summary">
           <strong>{comparable} / {series?.devices.length ?? 0}</strong>
-          <span>comparable panels</span>
+          <span>{context === "microinverters" ? "comparable channels" : "comparable panels"}</span>
           <small>{rangeLabels[range]}</small>
         </div>
       </div>
@@ -256,7 +287,7 @@ export function PanelPerformanceHistory({ range, series, loading }: Props) {
       ) : series?.devices.length ? (
         <div className="panel-history-grid">
           {series.devices.map((panel, index) => {
-            const tone = performanceTone(panel.range_relative_yield_percent);
+            const tone = longTermTone(panel, range);
             return (
               <article className="panel-history-card" key={panel.id}>
                 <div className="panel-history-card-head">
@@ -300,7 +331,7 @@ export function PanelPerformanceHistory({ range, series, loading }: Props) {
         </div>
       ) : (
         <div className="panel-history-loading">
-          Panel history will appear after HelioSlate records microinverter samples.
+          {context === "microinverters" ? "Microinverter history" : "Panel history"} will appear after HelioSlate records microinverter samples.
         </div>
       )}
       <p className="panel-history-footnote">

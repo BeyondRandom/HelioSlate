@@ -507,7 +507,7 @@ class HistoryStore:
             samples = list(session.scalars(statement).all())
 
         bucket_seconds = history_bucket_seconds(period)
-        buckets: dict[int, dict[str, float | str]] = {}
+        buckets: dict[int, dict[str, float | str | bool]] = {}
         fields = {
             "solar_kwh": "solar_w",
             "home_kwh": "home_w",
@@ -531,6 +531,11 @@ class HistoryStore:
                     "grid_import_kwh": 0.0,
                     "grid_export_kwh": 0.0,
                     "coverage_seconds": 0.0,
+                    "solar_coverage_seconds": 0.0,
+                    "home_coverage_seconds": 0.0,
+                    "grid_import_coverage_seconds": 0.0,
+                    "grid_export_coverage_seconds": 0.0,
+                    "is_partial": False,
                 },
             )
             seconds = summarized_coverage_seconds(samples, index)
@@ -538,17 +543,38 @@ class HistoryStore:
             for output, field in fields.items():
                 watts = getattr(sample, field)
                 if watts is not None:
+                    coverage_field = output.replace("_kwh", "_coverage_seconds")
+                    bucket[coverage_field] = float(bucket[coverage_field]) + seconds
                     bucket[output] = (
                         float(bucket[output])
                         + (max(0.0, watts) * seconds / 3_600_000)
                     )
+
+        points: list[dict[str, float | str | bool | None]] = []
+        for bucket_index in sorted(buckets):
+            bucket = buckets[bucket_index]
+            # A row can exist for the newly opened minute before a second poll proves
+            # any elapsed observation time. It is not a measured zero and must not
+            # become a synthetic endpoint on a longer-range graph.
+            if float(bucket["coverage_seconds"]) <= 0:
+                continue
+            bucket_start = datetime.fromisoformat(str(bucket["timestamp"]))
+            bucket["is_partial"] = (
+                bucket_start + timedelta(seconds=bucket_seconds) > now_local
+            )
+            point: dict[str, float | str | bool | None] = dict(bucket)
+            for output in fields:
+                coverage_field = output.replace("_kwh", "_coverage_seconds")
+                if float(bucket[coverage_field]) <= 0:
+                    point[output] = None
+            points.append(point)
 
         return {
             "period": period,
             "start": start_local.isoformat(),
             "end": now_local.isoformat(),
             "bucket_seconds": bucket_seconds,
-            "points": [buckets[index] for index in sorted(buckets)],
+            "points": points,
         }
 
     def export_csv(self, period: str) -> str:

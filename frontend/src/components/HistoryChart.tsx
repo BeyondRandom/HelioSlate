@@ -46,14 +46,17 @@ function lineSegments(
   let previous = 0;
   for (const point of points) {
     const timestamp = Date.parse(point.timestamp);
-    if (previous && timestamp - previous > bucketMs * 1.5) {
+    const value = point[field];
+    if (value == null || point.is_partial || (previous && timestamp - previous > bucketMs * 1.5)) {
       if (segment.length) segments.push(segment);
       segment = [];
     }
-    const x = ((timestamp - startMs) / Math.max(1, endMs - startMs)) * width;
-    const y = height - (Math.max(0, point[field]) / maximum) * height;
-    segment.push(`${segment.length ? "L" : "M"} ${x.toFixed(1)} ${y.toFixed(1)}`);
-    previous = timestamp;
+    if (value != null && !point.is_partial) {
+      const x = ((timestamp - startMs) / Math.max(1, endMs - startMs)) * width;
+      const y = height - (Math.max(0, value) / maximum) * height;
+      segment.push(`${segment.length ? "L" : "M"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+      previous = timestamp;
+    }
   }
   if (segment.length) segments.push(segment);
   return segments.map((commands) => commands.join(" "));
@@ -92,7 +95,8 @@ function scaleLabel(maximum: number): string {
   return `${maximum.toFixed(maximum < 10 ? 1 : 0)} kWh`;
 }
 
-function pointEnergy(value: number): string {
+function pointEnergy(value: number | null): string {
+  if (value == null) return "Not recorded";
   if (value < 0.01) return `${Math.round(value * 1000)} Wh`;
   return `${value.toFixed(value < 1 ? 3 : 2)} kWh`;
 }
@@ -115,13 +119,14 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
     const points = [...series.points].sort(
       (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp),
     );
+    const numericValues = points.flatMap((point) => [
+      point.solar_kwh,
+      point.home_kwh,
+      point.grid_export_kwh,
+    ]).filter((value): value is number => value != null);
     const maximumValue = Math.max(
       0.001,
-      ...points.flatMap((point) => [
-        point.solar_kwh,
-        point.home_kwh,
-        point.grid_export_kwh,
-      ]),
+      ...numericValues,
     );
     const magnitude = 10 ** Math.floor(Math.log10(maximumValue));
     const maximum = Math.ceil(maximumValue / magnitude) * magnitude;
@@ -138,17 +143,25 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
           const x = ((Date.parse(point.timestamp) - startMs) / Math.max(1, endMs - startMs)) * width;
           return {
             x,
-            solar: height - (Math.max(0, point.solar_kwh) / maximum) * height,
-            home: height - (Math.max(0, point.home_kwh) / maximum) * height,
-            export: height - (Math.max(0, point.grid_export_kwh) / maximum) * height,
+            solar: point.solar_kwh == null ? null : height - (Math.max(0, point.solar_kwh) / maximum) * height,
+            home: point.home_kwh == null ? null : height - (Math.max(0, point.home_kwh) / maximum) * height,
+            export: point.grid_export_kwh == null ? null : height - (Math.max(0, point.grid_export_kwh) / maximum) * height,
+            partial: point.is_partial,
           };
         })
       : [];
+    const partialDots = points.filter((point) => point.is_partial).map((point) => ({
+      x: ((Date.parse(point.timestamp) - startMs) / Math.max(1, endMs - startMs)) * width,
+      solar: point.solar_kwh == null ? null : height - (Math.max(0, point.solar_kwh) / maximum) * height,
+      home: point.home_kwh == null ? null : height - (Math.max(0, point.home_kwh) / maximum) * height,
+      export: point.grid_export_kwh == null ? null : height - (Math.max(0, point.grid_export_kwh) / maximum) * height,
+    }));
     return {
       points,
       maximum,
       ticks,
       dots,
+      partialDots,
       startMs,
       endMs,
       solar: lineSegments(points, "solar_kwh", startMs, endMs, maximum, bucketMs),
@@ -162,9 +175,9 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
     : null;
   const activeY = activePoint && model
     ? {
-        solar: height - (Math.max(0, activePoint.solar_kwh) / model.maximum) * height,
-        home: height - (Math.max(0, activePoint.home_kwh) / model.maximum) * height,
-        export: height - (Math.max(0, activePoint.grid_export_kwh) / model.maximum) * height,
+        solar: activePoint.solar_kwh == null ? null : height - (Math.max(0, activePoint.solar_kwh) / model.maximum) * height,
+        home: activePoint.home_kwh == null ? null : height - (Math.max(0, activePoint.home_kwh) / model.maximum) * height,
+        export: activePoint.grid_export_kwh == null ? null : height - (Math.max(0, activePoint.grid_export_kwh) / model.maximum) * height,
       }
     : null;
   const selectNearestPoint = (clientX: number, element: HTMLElement) => {
@@ -228,6 +241,7 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
             <span className="solar"><i />Generated <strong>{pointEnergy(activePoint.solar_kwh)}</strong></span>
             <span className="home"><i />Used <strong>{pointEnergy(activePoint.home_kwh)}</strong></span>
             <span className="export"><i />Exported <strong>{pointEnergy(activePoint.grid_export_kwh)}</strong></span>
+            {activePoint.is_partial && <small>Partial bucket · recorded observations only</small>}
           </>
         ) : (
           <small>Hover over the plot to inspect all three recorded values without covering the graph.</small>
@@ -277,15 +291,18 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
           {model?.solar.map((path, index) => <path key={`s-${index}`} d={path} className="chart-line solar-line-chart" />)}
           {model?.home.map((path, index) => <path key={`h-${index}`} d={path} className="chart-line home-line-chart" />)}
           {model?.export.map((path, index) => <path key={`e-${index}`} d={path} className="chart-line export-line-chart" />)}
-          {model?.dots.map((dot, index) => <circle key={`sd-${index}`} cx={dot.x} cy={dot.solar} r="2.4" className="chart-dot solar-dot" />)}
-          {model?.dots.map((dot, index) => <circle key={`hd-${index}`} cx={dot.x} cy={dot.home} r="2.4" className="chart-dot home-dot" />)}
-          {model?.dots.map((dot, index) => <circle key={`ed-${index}`} cx={dot.x} cy={dot.export} r="2.4" className="chart-dot export-dot" />)}
+          {model?.dots.map((dot, index) => dot.solar == null || dot.partial ? null : <circle key={`sd-${index}`} cx={dot.x} cy={dot.solar} r="2.4" className="chart-dot solar-dot" />)}
+          {model?.dots.map((dot, index) => dot.home == null || dot.partial ? null : <circle key={`hd-${index}`} cx={dot.x} cy={dot.home} r="2.4" className="chart-dot home-dot" />)}
+          {model?.dots.map((dot, index) => dot.export == null || dot.partial ? null : <circle key={`ed-${index}`} cx={dot.x} cy={dot.export} r="2.4" className="chart-dot export-dot" />)}
+          {model?.partialDots.map((dot, index) => dot.solar == null ? null : <circle key={`ps-${index}`} cx={dot.x} cy={dot.solar} r="4" className="chart-partial-dot solar" />)}
+          {model?.partialDots.map((dot, index) => dot.home == null ? null : <circle key={`ph-${index}`} cx={dot.x} cy={dot.home} r="4" className="chart-partial-dot home" />)}
+          {model?.partialDots.map((dot, index) => dot.export == null ? null : <circle key={`pe-${index}`} cx={dot.x} cy={dot.export} r="4" className="chart-partial-dot export" />)}
           {activeX != null && activeY && (
             <>
               <line className="history-hover-crosshair" x1={activeX} y1="0" x2={activeX} y2={height} />
-              <circle className="history-hover-dot solar" cx={activeX} cy={activeY.solar} r="4" />
-              <circle className="history-hover-dot home" cx={activeX} cy={activeY.home} r="4" />
-              <circle className="history-hover-dot export" cx={activeX} cy={activeY.export} r="4" />
+              {activeY.solar != null && <circle className="history-hover-dot solar" cx={activeX} cy={activeY.solar} r="4" />}
+              {activeY.home != null && <circle className="history-hover-dot home" cx={activeX} cy={activeY.home} r="4" />}
+              {activeY.export != null && <circle className="history-hover-dot export" cx={activeX} cy={activeY.export} r="4" />}
             </>
           )}
         </svg>

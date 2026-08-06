@@ -214,6 +214,47 @@ async def test_history_series_uses_real_energy_and_preserves_gaps(tmp_path: Path
     assert sum(float(point["solar_kwh"]) for point in points) == pytest.approx(0.02)
 
 
+async def test_history_series_omits_unobserved_newest_bucket(tmp_path: Path) -> None:
+    store = HistoryStore(tmp_path / "history.db")
+    snapshot = await FixtureAdapter("192.168.1.100").snapshot()
+    snapshot.connection.mode = "live"
+    snapshot.connection.state = "live"
+    snapshot.generated_at = datetime.now(UTC).replace(second=5, microsecond=0)
+    store.record(snapshot)
+
+    series = store.series("month")
+    points = series["points"]
+    assert isinstance(points, list)
+    assert points == []
+
+
+async def test_history_series_preserves_legitimate_measured_zero(tmp_path: Path) -> None:
+    store = HistoryStore(tmp_path / "history.db")
+    snapshot = await FixtureAdapter("192.168.1.100").snapshot()
+    snapshot.connection.mode = "live"
+    snapshot.connection.state = "live"
+    snapshot.flow.solar_w.value = 0
+    snapshot.flow.home_w.value = 0
+    snapshot.flow.grid_import_w.value = 0
+    snapshot.flow.grid_export_w.value = 0
+    start = datetime.now(UTC).replace(second=5, microsecond=0)
+    snapshot.generated_at = start
+    store.record(snapshot)
+    snapshot.generated_at = start + timedelta(seconds=10)
+    store.record(snapshot)
+
+    series = store.series("day")
+    points = series["points"]
+    assert isinstance(points, list)
+    assert len(points) == 1
+    point = points[0]
+    assert point["coverage_seconds"] == pytest.approx(10)
+    assert point["solar_kwh"] == pytest.approx(0)
+    assert point["home_kwh"] == pytest.approx(0)
+    assert point["grid_import_kwh"] == pytest.approx(0)
+    assert point["grid_export_kwh"] == pytest.approx(0)
+
+
 def test_history_series_rejects_unknown_period(tmp_path: Path) -> None:
     store = HistoryStore(tmp_path / "history.db")
     with pytest.raises(ValueError, match="Unsupported history period"):

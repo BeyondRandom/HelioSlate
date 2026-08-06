@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
+import packageInfo from "../package.json";
 import { api, PrivateNetworkUnavailableError } from "./api";
 import { GridIcon, HistoryIcon, HouseholdIcon, OverviewIcon, PanelsIcon, SunIcon, SystemIcon } from "./components/Icons";
 import { HistoryChart } from "./components/HistoryChart";
-import { PanelPerformanceHistory } from "./components/PanelPerformanceHistory";
+import { FleetHealthDashboard } from "./components/FleetHealthDashboard";
 import { MiniChart } from "./components/MiniChart";
 import { PowerFlow } from "./components/PowerFlow";
 import { SetupDialog } from "./components/SetupDialog";
-import type { Device, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, PanelPerformanceSeries, RemoteSession, Snapshot, TariffSettings } from "./types";
+import type { Device, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, RemoteSession, Snapshot, TariffSettings } from "./types";
 
-type Page = "overview" | "history" | "grid" | "panels" | "household" | "system";
+type Page = "overview" | "history" | "grid" | "panels" | "microinverters" | "household" | "system";
 type EmailDraft = { to: string; subject: string; body: string; mailtoUrl: string };
 
 const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
@@ -16,6 +17,7 @@ const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
   { page: "history", label: "History", icon: HistoryIcon },
   { page: "grid", label: "Grid exchange", icon: GridIcon },
   { page: "panels", label: "Panels", icon: PanelsIcon },
+  { page: "microinverters", label: "Microinverters", icon: PanelsIcon },
   { page: "household", label: "Household access", icon: HouseholdIcon },
   { page: "system", label: "System", icon: SystemIcon },
 ];
@@ -179,7 +181,10 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark"><SunIcon /></span><span>HelioSlate<small>Local solar</small></span></div>
+        <div className="brand">
+          <span className="brand-mark"><SunIcon /></span>
+          <span>HelioSlate<small>Local solar <b className="brand-version">v{packageInfo.version}</b></small></span>
+        </div>
         {nodeStatus && (
           <button className={`node-role-card ${nodeStatus.mode}`} onClick={() => setPage("system")}>
             <span className="status-dot live" />
@@ -265,6 +270,13 @@ export default function App() {
           />
         )}
         {page === "panels" && <Panels devices={snapshot.inverters} history={panelHistory} />}
+        {page === "microinverters" && (
+          <FleetHealthDashboard
+            mode="microinverters"
+            historyToken={history[history.length - 1]?.timestamp ?? null}
+            showDevices
+          />
+        )}
         {page === "household" && isRemote && (
           <RemoteHousehold session={remoteSession} householdName={nodeStatus?.server_name || "HelioSlate household"} />
         )}
@@ -430,9 +442,7 @@ function MetricCard({ tone, label, value, note }: { tone: string; label: string;
 function History({ history }: { history: HistorySample[] }) {
   const [range, setRange] = useState<HistoryRange>("day");
   const [series, setSeries] = useState<HistorySeries | null>(null);
-  const [panelSeries, setPanelSeries] = useState<PanelPerformanceSeries | null>(null);
   const [loading, setLoading] = useState(true);
-  const [panelLoading, setPanelLoading] = useState(true);
   const latestHistoryTimestamp = history[history.length - 1]?.timestamp ?? null;
   useEffect(() => {
     let current = true;
@@ -449,28 +459,13 @@ function History({ history }: { history: HistorySample[] }) {
       current = false;
     };
   }, [range, latestHistoryTimestamp]);
-  useEffect(() => {
-    let current = true;
-    setPanelLoading(true);
-    api.panelPerformance(range)
-      .then((result) => {
-        if (current) setPanelSeries(result);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (current) setPanelLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [range, latestHistoryTimestamp]);
   const totals = useMemo(() => {
     if (!series) return null;
     return series.points.reduce(
       (sum, point) => ({
-        solar_kwh: sum.solar_kwh + point.solar_kwh,
-        home_kwh: sum.home_kwh + point.home_kwh,
-        grid_export_kwh: sum.grid_export_kwh + point.grid_export_kwh,
+        solar_kwh: sum.solar_kwh + (point.solar_kwh ?? 0),
+        home_kwh: sum.home_kwh + (point.home_kwh ?? 0),
+        grid_export_kwh: sum.grid_export_kwh + (point.grid_export_kwh ?? 0),
         coverage_seconds: sum.coverage_seconds + point.coverage_seconds,
       }),
       { solar_kwh: 0, home_kwh: 0, grid_export_kwh: 0, coverage_seconds: 0 },
@@ -500,7 +495,6 @@ function History({ history }: { history: HistorySample[] }) {
         <MetricCard tone="export" label={`${rangeText[range][0].toUpperCase()}${rangeText[range].slice(1)} coverage`} value={coverageText} note="Missing time remains a gap" />
       </section>
       <HistoryChart range={range} series={series} loading={loading} onRangeChange={setRange} />
-      <PanelPerformanceHistory range={range} series={panelSeries} loading={panelLoading} />
       <section className="glass-card empty-state">
         <HistoryIcon />
         <h2>{history.length ? `${history.length} recorded minutes` : "History begins with live collection"}</h2>
@@ -697,6 +691,11 @@ function Panels({ devices, history }: { devices: Device[]; history: PanelHistory
           );
         })}
       </div>
+      <FleetHealthDashboard
+        mode="panels"
+        historyToken={history?.generated_at ?? history?.end ?? null}
+        showDevices
+      />
       {!devices.length && <section className="glass-card empty-state"><PanelsIcon /><h2>No inverter data yet</h2><p>Panel cards will appear after authenticated discovery finds inverter objects.</p></section>}
     </div>
   );

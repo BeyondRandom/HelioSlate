@@ -71,6 +71,14 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .brand > span:last-child { display: flex; flex-direction: column; }
 .brand small { margin-top: 1px; color: var(--text-tertiary); font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.brand-version {
+  margin-left: 5px;
+  color: var(--solar);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
 
 .brand-mark {
   display: inline-grid;
@@ -394,6 +402,48 @@ h2 { margin-bottom: 0; font-size: 18px; font-weight: 620; letter-spacing: -0.025
 .history-hover-dot.solar { fill: var(--solar); }
 .history-hover-dot.home { fill: var(--home); }
 .history-hover-dot.export { fill: var(--export); }
+.chart-partial-dot {
+  fill: var(--panel);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.chart-partial-dot.solar { stroke: var(--solar); }
+.chart-partial-dot.home { stroke: var(--home); }
+.chart-partial-dot.export { stroke: var(--export); }
+
+.fleet-health { display: grid; gap: 22px; padding: 28px; }
+.health-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.health-summary-strip > div {
+  display: grid;
+  gap: 8px;
+  min-height: 92px;
+  align-content: center;
+  padding: 17px 19px;
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.018);
+}
+.health-summary-strip span { color: var(--text-tertiary); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
+.health-summary-strip strong { color: var(--text-primary); font-size: clamp(18px, 2.2vw, 28px); line-height: 1.05; }
+.health-summary-strip strong.low { color: var(--fault); }
+.fleet-health-plot {
+  position: relative;
+  min-height: 210px;
+  padding: 8px 0 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 18px;
+  background: rgba(5, 9, 12, .16);
+  overflow: hidden;
+  cursor: crosshair;
+}
+.fleet-health-plot svg { display: block; width: 100%; height: 210px; overflow: visible; }
+.fleet-health-line { fill: none; stroke: var(--solar); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fleet-health-plot .median-rule { stroke: rgba(108, 205, 224, .5); stroke-dasharray: 7 8; vector-effect: non-scaling-stroke; }
+.fleet-health-plot .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-tertiary); font-size: 12px; }
 .history-inspection-rail, .panel-history-inspection-rail {
   display: flex;
   min-height: 40px;
@@ -1225,6 +1275,10 @@ h2 { margin-bottom: 0; font-size: 18px; font-weight: 620; letter-spacing: -0.025
   .panel-history-metrics { grid-template-columns: 1fr 1fr; }
   .panel-history-metrics > div:last-child { grid-column: 1 / -1; }
   .panel-history-graph svg { height: 145px; }
+  .fleet-health { padding: 20px 14px; }
+  .health-summary-strip { grid-template-columns: 1fr 1fr; }
+  .health-summary-strip > div { min-height: 82px; padding: 13px; }
+  .fleet-health-plot, .fleet-health-plot svg { min-height: 175px; height: 175px; }
   .ledger-hero { flex-direction: column; padding: 24px; }
   .grid-reading { align-items: flex-start; }
   .exchange-columns { grid-template-columns: 1fr; }
@@ -1285,7 +1339,9 @@ h2 { margin-bottom: 0; font-size: 18px; font-weight: 620; letter-spacing: -0.025
     inset: auto 10px 10px;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(68px, 1fr);
+    overflow-x: auto;
     padding: 7px;
     border: 1px solid var(--panel-border);
     border-radius: 19px;
