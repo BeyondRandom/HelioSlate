@@ -88,3 +88,13 @@ export function HouseholdIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function InstallIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 3v11" />
+      <path d="m8 10 4 4 4-4" />
+      <path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
+    </svg>
+  );
+}

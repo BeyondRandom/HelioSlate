@@ -83,7 +83,7 @@ Read [Security](SECURITY.md), [Privacy](docs/privacy.md), and the
 
 ## Windows installation
 
-Download `HelioSlate-Setup.exe` from the repository's Releases page and run it
+Download the latest `HelioSlate-Setup-<version>.exe` from the repository's Releases page and run it
 on the Windows 10 or Windows 11 x64 computer that will stay on and collect data.
 The packaged installer includes the application runtime; Python, Node.js, and a
 separate database server are not required on the household computer.

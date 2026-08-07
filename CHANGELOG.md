@@ -2,6 +2,13 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.13.3 - 2026-08-06
+
+- Added a device-aware Install HelioSlate action to desktop and mobile navigation.
+- Added native PWA installation support where browsers expose it and clear
+  iPhone/iPad Add to Home Screen guidance elsewhere.
+- Added dedicated Apple touch, standard PWA, and maskable Home Screen icons.
+
 ## 0.13.2 - 2026-08-06
 
 - Removed the duplicate Microinverters page because the PVS exposes one combined

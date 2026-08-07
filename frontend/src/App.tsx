@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import packageInfo from "../package.json";
 import { api, PrivateNetworkUnavailableError } from "./api";
-import { GridIcon, HistoryIcon, HouseholdIcon, OverviewIcon, PanelsIcon, SunIcon, SystemIcon } from "./components/Icons";
+import { GridIcon, HistoryIcon, HouseholdIcon, InstallIcon, OverviewIcon, PanelsIcon, SunIcon, SystemIcon } from "./components/Icons";
 import { HistoryChart } from "./components/HistoryChart";
 import { FleetHealthDashboard } from "./components/FleetHealthDashboard";
 import { MiniChart } from "./components/MiniChart";
@@ -11,6 +11,10 @@ import type { Device, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample,
 
 type Page = "overview" | "history" | "grid" | "panels" | "household" | "system";
 type EmailDraft = { to: string; subject: string; body: string; mailtoUrl: string };
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
 
 const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
   { page: "overview", label: "Overview", icon: OverviewIcon },
@@ -23,6 +27,16 @@ const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
 
 const PRIVATE_NETWORK_RETRY_LIMIT = 10;
 const PRIVATE_NETWORK_RETRY_DELAY_MS = 5_000;
+
+function isIOSDevice(): boolean {
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+function isInstalledApp(): boolean {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+}
 
 function power(value: number | null): string {
   if (value == null) return "—";
@@ -56,7 +70,39 @@ export default function App() {
   const [remoteSession, setRemoteSession] = useState<RemoteSession | null>(null);
   const [page, setPage] = useState<Page>("overview");
   const [setupOpen, setSetupOpen] = useState(false);
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [appInstalled, setAppInstalled] = useState(isInstalledApp);
   const [error, setError] = useState<Error | null>(null);
+
+  useEffect(() => {
+    const capturePrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const markInstalled = () => {
+      setAppInstalled(true);
+      setInstallPrompt(null);
+      setInstallHelpOpen(false);
+    };
+    window.addEventListener("beforeinstallprompt", capturePrompt);
+    window.addEventListener("appinstalled", markInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", capturePrompt);
+      window.removeEventListener("appinstalled", markInstalled);
+    };
+  }, []);
+
+  const startInstall = async () => {
+    if (!installPrompt) {
+      setInstallHelpOpen(true);
+      return;
+    }
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    setInstallPrompt(null);
+    if (choice.outcome === "accepted") setAppInstalled(true);
+  };
 
   useEffect(() => {
     let active = true;
@@ -199,6 +245,11 @@ export default function App() {
               )}
             </button>
           ))}
+          {!appInstalled && (
+            <button className="install-nav-button" onClick={startInstall}>
+              <InstallIcon /><span>Install app</span>
+            </button>
+          )}
         </nav>
         <div className="sidebar-foot">
           <div className="gateway-chip">
@@ -285,7 +336,10 @@ export default function App() {
         {visibleNavigation.map(({ page: target, label, icon: Icon }) => (
           <button key={target} className={page === target ? "active" : ""} onClick={() => setPage(target)}><Icon /><span>{label.split(" ")[0]}</span></button>
         ))}
+        {!appInstalled && <button className="install-nav-button" onClick={startInstall}><InstallIcon /><span>Install</span></button>}
       </nav>
+
+      {installHelpOpen && <InstallHelpDialog onClose={() => setInstallHelpOpen(false)} />}
 
       {!isRemote && <SetupDialog
         open={setupOpen}
@@ -295,6 +349,55 @@ export default function App() {
           api.nodeStatus().then(setNodeStatus);
         }}
       />}
+    </div>
+  );
+}
+
+function InstallHelpDialog({ onClose }: { onClose: () => void }) {
+  const ios = isIOSDevice();
+  const android = /Android/i.test(navigator.userAgent);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  return (
+    <div className="install-dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="install-dialog" role="dialog" aria-modal="true" aria-labelledby="install-title">
+        <button className="install-dialog-close" onClick={onClose} aria-label="Close install instructions">×</button>
+        <span className="brand-mark"><SunIcon /></span>
+        <p className="eyebrow">Home Screen shortcut</p>
+        <h2 id="install-title">Install HelioSlate</h2>
+        {ios ? (
+          <>
+            <p>Apple requires this final step in Safari. It only takes a moment:</p>
+            <ol className="install-steps">
+              <li><b>1</b><span>If this page is not in <strong>Safari</strong>, open it there first.</span></li>
+              <li><b>2</b><span>Tap Safari’s <strong>Share</strong> button—the square with an upward arrow.</span></li>
+              <li><b>3</b><span>Scroll down and tap <strong>Add to Home Screen</strong>.</span></li>
+              <li><b>4</b><span>Tap <strong>Add</strong>. The HelioSlate sun will appear on your Home Screen.</span></li>
+            </ol>
+          </>
+        ) : (
+          <>
+            <p>Your browser did not offer its automatic installation window. You can still install HelioSlate from the browser menu:</p>
+            <ol className="install-steps">
+              <li><b>1</b><span>Open the browser menu {android ? <strong>⋮</strong> : <strong>…</strong>}.</span></li>
+              <li><b>2</b><span>Choose <strong>{android ? "Install app" : "Install HelioSlate"}</strong> or <strong>Add to Home screen</strong>.</span></li>
+              <li><b>3</b><span>Confirm the installation.</span></li>
+            </ol>
+          </>
+        )}
+        <aside className="install-private-note">
+          <strong>Private connection</strong>
+          <span>The icon opens this household’s private dashboard. Keep Tailscale connected when using it away from home.</span>
+        </aside>
+        <button className="primary-button install-dialog-done" onClick={onClose}>Got it</button>
+      </section>
     </div>
   );
 }
