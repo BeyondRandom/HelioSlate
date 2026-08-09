@@ -37,7 +37,7 @@ listener and collector lifecycle cannot drift from configuration.
 
 ## Installation requirements
 
-`HelioSlate-Setup.exe` bundles the application runtime and frontend. Household
+`HelioSlate-Setup-<version>.exe` bundles the application runtime and frontend. Household
 users do not separately install Python, Node.js, SQLite, or a web server. The
 supported target is Windows 10/11 x64. Host and client computers must be on the
 same trusted private network, and the Windows firewall must allow the host's

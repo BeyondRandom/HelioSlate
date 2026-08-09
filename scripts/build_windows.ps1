@@ -15,20 +15,23 @@ try {
     & $Python scripts\create_icon.py
     if ($LASTEXITCODE -ne 0) { throw "Icon generation failed with exit code $LASTEXITCODE" }
 
-    $FrozenApp = Join-Path $ProjectRoot "dist\HelioSlate"
-    if (Test-Path $FrozenApp) {
-        Remove-Item -LiteralPath $FrozenApp -Recurse -Force
+    $Version = (& $Python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])").Trim()
+    if (-not $Version) { throw "Could not read the HelioSlate version from pyproject.toml" }
+
+    $DistRoot = Join-Path $ProjectRoot "dist"
+    if (Test-Path $DistRoot) {
+        Remove-Item -LiteralPath $DistRoot -Recurse -Force
     }
+    New-Item -ItemType Directory -Path $DistRoot | Out-Null
+
+    $FrozenApp = Join-Path $ProjectRoot "dist\HelioSlate"
     & $Python "scripts\freeze_windows.py" build_exe
     if ($LASTEXITCODE -ne 0) { throw "Application packaging failed with exit code $LASTEXITCODE" }
 
     Copy-Item LICENSE "dist\HelioSlate\LICENSE.txt" -Force
     Copy-Item README.md "dist\HelioSlate\README.md" -Force
 
-    $PortableZip = Join-Path $ProjectRoot "dist\HelioSlate-Portable.zip"
-    if (Test-Path $PortableZip) {
-        Remove-Item -LiteralPath $PortableZip -Force
-    }
+    $PortableZip = Join-Path $ProjectRoot "dist\HelioSlate-Portable-$Version.zip"
     Compress-Archive -Path "dist\HelioSlate\*" -DestinationPath $PortableZip
 
     $InnoCandidates = @(

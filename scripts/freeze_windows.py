@@ -37,7 +37,7 @@ build_options = {
 
 setup(
     name="HelioSlate",
-    version="0.12.3",
+    version="0.13.6",
     description="Private, local-first SunPower PVS6 monitoring dashboard",
     options={"build_exe": build_options},
     executables=[

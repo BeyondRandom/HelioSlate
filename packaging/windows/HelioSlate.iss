@@ -1,5 +1,5 @@
 #define MyAppName "HelioSlate"
-#define MyAppVersion "0.13.3"
+#define MyAppVersion "0.13.6"
 #define MyAppPublisher "HelioSlate"
 #define MyAppExeName "HelioSlate.exe"
 
@@ -14,7 +14,7 @@ DefaultGroupName=HelioSlate
 AllowNoIcons=yes
 LicenseFile=..\..\LICENSE
 OutputDir=..\..\dist
-OutputBaseFilename=HelioSlate-Setup
+OutputBaseFilename=HelioSlate-Setup-{#MyAppVersion}
 SetupIconFile=..\icons\helioslate.ico
 Compression=lzma2
 SolidCompression=yes

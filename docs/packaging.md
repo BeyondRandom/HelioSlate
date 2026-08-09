@@ -1,21 +1,21 @@
 # Packaging
 
-The React application is built to `frontend/dist` and bundled into a PyInstaller
-`onedir` distribution. `HelioSlate.exe` starts the loopback API, opens the
+The React application is built to `frontend/dist` and bundled into a cx_Freeze
+directory distribution. `HelioSlate.exe` starts the loopback API, opens the
 browser, and owns the tray icon.
 
 `scripts/build_windows.ps1` creates:
 
 - `dist/HelioSlate/HelioSlate.exe`;
-- `dist/HelioSlate-Portable.zip`;
-- an Inno Setup installer when `ISCC.exe` is available.
+- `dist/HelioSlate-Portable-<version>.zip`;
+- `dist/HelioSlate-Setup-<version>.exe` when `ISCC.exe` is available.
 
 The packaged application does not require Python or Node on the target machine.
 
 ## Upgrades
 
 Installer releases retain the same Inno Setup application ID. Launching a newer
-`HelioSlate-Setup.exe` detects the existing installation, reuses its directory,
+`HelioSlate-Setup-<version>.exe` detects the existing installation, reuses its directory,
 closes files held by the running application through Windows Restart Manager,
 removes stale bundled runtime files, and updates in place. Mutable configuration,
 credentials, logs, and history live under `%LOCALAPPDATA%\HelioSlate` and are not

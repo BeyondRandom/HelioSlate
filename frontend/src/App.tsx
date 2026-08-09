@@ -48,6 +48,46 @@ function energy(value: number | null): string {
   return value == null ? "—" : `${value.toFixed(1)} kWh`;
 }
 
+function collectionDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const remainingMinutes = minutes % 60;
+  if (days > 0) return `${days}d ${hours}h ${remainingMinutes}m`;
+  return `${hours}h ${remainingMinutes}m`;
+}
+
+type EnergyBreakdownValues = {
+  solarDirectKwh: number | null;
+  gridImportKwh: number | null;
+  gridExportKwh: number | null;
+  homeKwh: number | null;
+  solarKwh: number | null;
+  productionBalanceKwh: number | null;
+};
+
+function energyBreakdown(
+  solarKwh: number | null,
+  homeKwh: number | null,
+  gridImportKwh: number | null,
+  gridExportKwh: number | null,
+): EnergyBreakdownValues {
+  const solarDirectKwh = homeKwh != null && gridImportKwh != null
+    ? Math.max(0, homeKwh - gridImportKwh)
+    : solarKwh != null && gridExportKwh != null
+      ? Math.max(0, solarKwh - gridExportKwh)
+      : null;
+  const productionBalanceKwh = solarKwh != null && solarDirectKwh != null && gridExportKwh != null
+    ? solarKwh - solarDirectKwh - gridExportKwh
+    : null;
+  return { solarDirectKwh, gridImportKwh, gridExportKwh, homeKwh, solarKwh, productionBalanceKwh };
+}
+
+function energyShare(value: number | null, total: number | null): number {
+  if (value == null || total == null || total <= 0) return 0;
+  return Math.max(0, Math.min(100, (value / total) * 100));
+}
+
 function timeAgo(value: string | null): string {
   if (!value) return "Never";
   const seconds = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000));
@@ -296,6 +336,7 @@ export default function App() {
           <section className="remote-context-banner">
             <span className="status-dot live" />
             <span><strong>Remote read-only view</strong> {nodeStatus?.server_name || "Household solar"} · {remoteSession.login}</span>
+            <b className="remote-version">HelioSlate v{packageInfo.version}</b>
           </section>
         )}
 
@@ -485,13 +526,20 @@ function Overview({
   householdAccess: HouseholdAccess | null;
 }) {
   const today = ledger?.periods.day;
+  const breakdown = energyBreakdown(
+    today?.solar_kwh ?? null,
+    today?.home_kwh ?? null,
+    today?.grid_import_kwh ?? null,
+    today?.grid_export_kwh ?? null,
+  );
   const remote = householdAccess?.mode === "host" && "installed" in householdAccess.remote
     ? householdAccess.remote
     : null;
   return (
     <div className="page-grid overview-grid">
       <PowerFlow snapshot={snapshot} />
-      <section className="metric-stack">
+      <section className="metric-stack live-power-spectrum glass-card" aria-label="Live power readings">
+        <div className="live-spectrum-heading"><span>Live power</span><small>Right now</small></div>
         <MetricCard tone="solar" label="Solar production" value={power(snapshot.flow.solar_w.value)} note="Live output" />
         <MetricCard tone="home" label="Home consumption" value={power(snapshot.flow.home_w.value)} note="Using now" />
         <MetricCard tone={exporting ? "export" : "import"} label={exporting ? "Grid export" : "Grid import"} value={power(exporting ? snapshot.flow.grid_export_w.value : snapshot.flow.grid_import_w.value)} note={exporting ? "Surplus leaving" : "Power returning"} />
@@ -504,6 +552,16 @@ function Overview({
           <span><small>Consumed</small><strong>{energy(today?.home_kwh ?? null)}</strong><i className="home" /></span>
           <span><small>Imported</small><strong>{energy(today?.grid_import_kwh ?? null)}</strong><i className="import" /></span>
           <span><small>Exported</small><strong>{energy(today?.grid_export_kwh ?? null)}</strong><i className="export" /></span>
+        </div>
+        <div className="overview-ledger-equations">
+          <div>
+            <small>Home use supplied by</small>
+            <strong><span className="solar-text">{energy(breakdown.solarDirectKwh)} solar</span><b>+</b><span className="import-text">{energy(breakdown.gridImportKwh)} grid</span></strong>
+          </div>
+          <div>
+            <small>Solar production went to</small>
+            <strong><span className="home-text">{energy(breakdown.solarDirectKwh)} home</span><b>+</b><span className="export-text">{energy(breakdown.gridExportKwh)} grid</span></strong>
+          </div>
         </div>
       </section>
       {remote?.enabled && remote.remote_url && (
@@ -534,6 +592,55 @@ function MetricCard({ tone, label, value, note }: { tone: string; label: string;
   return <article className={`metric-card glass-card ${tone}`}><div className="metric-orb" /><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
 }
 
+function EnergyBreakdown({ values, rangeLabel }: { values: EnergyBreakdownValues; rangeLabel: string }) {
+  const homeSolarShare = energyShare(values.solarDirectKwh, values.homeKwh);
+  const homeGridShare = energyShare(values.gridImportKwh, values.homeKwh);
+  const solarHomeShare = energyShare(values.solarDirectKwh, values.solarKwh);
+  const solarGridShare = energyShare(values.gridExportKwh, values.solarKwh);
+  const balanceDifference = values.productionBalanceKwh;
+  const showBalanceNote = balanceDifference != null && Math.abs(balanceDifference) >= 0.1;
+  return (
+    <section className="energy-breakdown-card glass-card">
+      <div className="card-heading energy-breakdown-heading">
+        <div><p className="eyebrow">Energy source and destination</p><h2>How your energy added up</h2></div>
+        <span className="subtle">Recorded · {rangeLabel}</span>
+      </div>
+      <div className="energy-breakdown-grid">
+        <article className="energy-story home-story">
+          <div className="energy-story-heading"><span>Where home energy came from</span><strong>{energy(values.homeKwh)}</strong></div>
+          <div className="energy-equation">
+            <span className="solar-text"><small>Used directly from solar</small><strong>{energy(values.solarDirectKwh)}</strong></span>
+            <b>+</b>
+            <span className="import-text"><small>Drawn from grid</small><strong>{energy(values.gridImportKwh)}</strong></span>
+          </div>
+          <div className="energy-split-bar" aria-label={`${homeSolarShare.toFixed(0)} percent solar and ${homeGridShare.toFixed(0)} percent grid`}>
+            <i className="solar-fill" style={{ width: `${homeSolarShare}%` }} />
+            <i className="import-fill" style={{ width: `${homeGridShare}%` }} />
+          </div>
+          <p><span className="solar-text">{homeSolarShare.toFixed(0)}% solar</span><span className="import-text">{homeGridShare.toFixed(0)}% grid</span></p>
+        </article>
+        <article className="energy-story solar-story">
+          <div className="energy-story-heading"><span>Where solar production went</span><strong>{energy(values.solarKwh)}</strong></div>
+          <div className="energy-equation">
+            <span className="home-text"><small>Used by home</small><strong>{energy(values.solarDirectKwh)}</strong></span>
+            <b>+</b>
+            <span className="export-text"><small>Sent to grid</small><strong>{energy(values.gridExportKwh)}</strong></span>
+          </div>
+          <div className="energy-split-bar" aria-label={`${solarHomeShare.toFixed(0)} percent used at home and ${solarGridShare.toFixed(0)} percent exported`}>
+            <i className="home-fill" style={{ width: `${solarHomeShare}%` }} />
+            <i className="export-fill" style={{ width: `${solarGridShare}%` }} />
+          </div>
+          <p><span className="home-text">{solarHomeShare.toFixed(0)}% used here</span><span className="export-text">{solarGridShare.toFixed(0)}% exported</span></p>
+        </article>
+      </div>
+      <p className="energy-breakdown-note">
+        Direct solar use is calculated from recorded home use minus measured grid import.
+        {showBalanceNote && ` The two meter paths differ by ${energy(Math.abs(balanceDifference))} because uncollected intervals remain gaps.`}
+      </p>
+    </section>
+  );
+}
+
 function History({ history }: { history: HistorySample[] }) {
   const [range, setRange] = useState<HistoryRange>("day");
   const [series, setSeries] = useState<HistorySeries | null>(null);
@@ -560,10 +667,25 @@ function History({ history }: { history: HistorySample[] }) {
       (sum, point) => ({
         solar_kwh: sum.solar_kwh + (point.solar_kwh ?? 0),
         home_kwh: sum.home_kwh + (point.home_kwh ?? 0),
+        grid_import_kwh: sum.grid_import_kwh + (point.grid_import_kwh ?? 0),
         grid_export_kwh: sum.grid_export_kwh + (point.grid_export_kwh ?? 0),
         coverage_seconds: sum.coverage_seconds + point.coverage_seconds,
+        has_solar: sum.has_solar || point.solar_kwh != null,
+        has_home: sum.has_home || point.home_kwh != null,
+        has_grid_import: sum.has_grid_import || point.grid_import_kwh != null,
+        has_grid_export: sum.has_grid_export || point.grid_export_kwh != null,
       }),
-      { solar_kwh: 0, home_kwh: 0, grid_export_kwh: 0, coverage_seconds: 0 },
+      {
+        solar_kwh: 0,
+        home_kwh: 0,
+        grid_import_kwh: 0,
+        grid_export_kwh: 0,
+        coverage_seconds: 0,
+        has_solar: false,
+        has_home: false,
+        has_grid_import: false,
+        has_grid_export: false,
+      },
     );
   }, [series]);
   const elapsedSeconds = series
@@ -581,19 +703,36 @@ function History({ history }: { history: HistorySample[] }) {
     month: "past 30 days",
     year: "past 365 days",
   };
+  const breakdown = energyBreakdown(
+    totals?.has_solar ? totals.solar_kwh : null,
+    totals?.has_home ? totals.home_kwh : null,
+    totals?.has_grid_import ? totals.grid_import_kwh : null,
+    totals?.has_grid_export ? totals.grid_export_kwh : null,
+  );
   return (
     <div className="section-page">
-      <section className="summary-strip">
+      <section className="summary-strip history-summary-strip">
         <MetricCard tone="solar" label={`Generated ${rangeText[range]}`} value={energy(totals?.solar_kwh ?? null)} note="Observed intervals only" />
         <MetricCard tone="home" label={`Used ${rangeText[range]}`} value={energy(totals?.home_kwh ?? null)} note="Observed intervals only" />
         <MetricCard tone="export" label={`Sent to grid ${rangeText[range]}`} value={energy(totals?.grid_export_kwh ?? null)} note="Observed intervals only" />
         <MetricCard tone="export" label={`${rangeText[range][0].toUpperCase()}${rangeText[range].slice(1)} coverage`} value={coverageText} note="Missing time remains a gap" />
       </section>
+      <EnergyBreakdown values={breakdown} rangeLabel={rangeText[range]} />
       <HistoryChart range={range} series={series} loading={loading} onRangeChange={setRange} />
-      <section className="glass-card empty-state">
-        <HistoryIcon />
-        <h2>{history.length ? `${history.length} recorded minutes` : "History begins with live collection"}</h2>
-        <p>HelioSlate records one-minute aggregates while the application is running. It never fills collection gaps with invented curves.</p>
+      <section className="glass-card collection-summary-card">
+        <span className="collection-summary-icon"><HistoryIcon /></span>
+        <div className="collection-summary-copy">
+          <p className="eyebrow">Observed collection</p>
+          <h2>{history.length ? collectionDuration(history.length) : "History begins with live collection"}</h2>
+          <p>One-minute aggregates only. Missing time remains a real gap.</p>
+        </div>
+        {history.length > 0 && (
+          <div className="collection-summary-exact">
+            <small>Exact records</small>
+            <strong>{history.length.toLocaleString()}</strong>
+            <span>minute buckets</span>
+          </div>
+        )}
       </section>
     </div>
   );

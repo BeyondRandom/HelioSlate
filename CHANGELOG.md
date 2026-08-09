@@ -2,6 +2,48 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.13.6 - 2026-08-09
+
+- Trimmed the grid-import route to a true 90-degree L so neither its line nor
+  its packets extend past the elbow.
+- Strengthened the gold, blue, ruby, and green source/receiver borders while
+  preserving the existing proportional glow inside each card.
+- Kept packet nodes, cycle timing, and phase offsets stable across live power
+  updates, preventing visible freezes or synchronized animation restarts when
+  packet density changes.
+
+## 0.13.5 - 2026-08-09
+
+- Rebuilt the live energy-flow diagram around source-aware packets: solar energy
+  stays gold, imported grid energy stays deep ruby, and exported solar follows
+  the complete gold route into the grid receiver.
+- Made every packet originate inside its source card and remain constrained to
+  the visible route, eliminating particles that appeared to arrive from outside
+  the diagram.
+- Weighted packet density, route glow, and the home's slow receiver pulse by the
+  measured solar-versus-grid contribution instead of using decorative timing.
+- Kept the home's resting identity blue, the solar source gold, grid import ruby,
+  and grid export green while retaining reduced-motion behavior.
+
+## 0.13.4 - 2026-08-09
+
+- Added an explicit rolling energy-source and destination breakdown so home use
+  visibly reconciles as direct solar plus grid import, while generation
+  reconciles as direct home use plus grid export.
+- Added a compact version of the same accounting to the Overview rolling ledger.
+- Reworked the mobile History summary into a compact two-by-two grid and stacked
+  the detailed source/destination stories for easier portrait reading.
+- Consolidated the mobile live-power readout into one compact color-coded panel
+  and added direction-aware, reduced-motion-safe energy packets to Overview.
+- Enlarged the Overview source/destination reconciliation for true at-a-glance
+  reading and exposed the application version in remote read-only views.
+- Replaced the oversized recorded-minutes footer with a compact collection
+  summary showing days, hours, minutes, and the exact minute-bucket count.
+- Kept every derived value tied to measured ledger totals; missing collection
+  intervals remain gaps rather than being estimated.
+- Versioned Windows installer and portable archive filenames and synchronized all
+  package metadata to prevent stale installers from masquerading as current.
+
 ## 0.13.3 - 2026-08-06
 
 - Added a device-aware Install HelioSlate action to desktop and mobile navigation.
