@@ -5,26 +5,33 @@ interface Props {
   range: HistoryRange;
   series: PanelPerformanceSeries | null;
   loading: boolean;
+  refreshing?: boolean;
 }
 
 type PanelSeries = PanelPerformanceSeries["devices"][number];
+type PanelPoint = PanelSeries["points"][number];
 
-const width = 520;
-const height = 126;
-const viewBoxLeft = -30;
-const viewBoxWidth = width + 38;
+interface BaselineModel {
+  mode: "fleet" | "self";
+  baseline: number;
+  baselineBucketCount: number;
+  validBucketCount: number;
+  requiredBucketCount: number;
+}
+
+const chartWidth = 520;
+const chartHeight = 104;
+const chartViewBoxLeft = -22;
+const chartViewBoxWidth = chartWidth + 28;
+const chartFloor = 70;
+const chartCeiling = 130;
+
 const rangeLabels: Record<HistoryRange, string> = {
   day: "Rolling 24 hours",
   week: "Rolling 7 days",
   month: "Rolling 30 days",
   year: "Rolling 365 days",
 };
-
-function panelEnergy(value: number | null): string {
-  if (value == null) return "—";
-  if (value < 0.01) return `${Math.round(value * 1000)} Wh`;
-  return `${value.toFixed(value < 10 ? 2 : 1)} kWh`;
-}
 
 function timeLabel(value: string, range: HistoryRange): string {
   const options: Intl.DateTimeFormatOptions = range === "day"
@@ -46,29 +53,6 @@ function tooltipTimeLabel(value: string): string {
   }).format(new Date(value));
 }
 
-function averageWatts(kwh: number, observedMinutes: number): number | null {
-  if (observedMinutes <= 0) return null;
-  return (kwh * 60_000) / observedMinutes;
-}
-
-function watts(value: number | null): string {
-  if (value == null) return "—";
-  return `${Math.round(value).toLocaleString()} W`;
-}
-
-function performanceTone(relativeYield: number | null): {
-  className: string;
-  label: string;
-} {
-  if (relativeYield == null) return { className: "unavailable", label: "Not enough overlap" };
-  const delta = Math.round(relativeYield - 100);
-  if (delta <= -10) return { className: "low", label: `${Math.abs(delta)}% below median` };
-  if (delta < -3) return { className: "watch", label: `${Math.abs(delta)}% below median` };
-  if (delta >= 10) return { className: "high", label: `${delta}% above median` };
-  if (delta > 3) return { className: "high", label: `${delta}% above median` };
-  return { className: "normal", label: "Tracking median" };
-}
-
 function median(values: number[]): number | null {
   if (!values.length) return null;
   const ordered = [...values].sort((left, right) => left - right);
@@ -78,174 +62,224 @@ function median(values: number[]): number | null {
     : (ordered[middle - 1] + ordered[middle]) / 2;
 }
 
-function longTermTone(panel: PanelSeries, range: HistoryRange) {
-  if (range !== "month" && range !== "year") {
-    return performanceTone(panel.range_relative_yield_percent);
-  }
-  const values = panel.points
-    .map((point) => point.relative_yield_percent)
-    .filter((value): value is number => value != null);
-  if (values.length < 14) return { className: "unavailable", label: "Learning self baseline" };
-  const window = Math.max(4, Math.floor(values.length / 3));
-  const baseline = median(values.slice(0, window));
-  const recent = median(values.slice(-window));
-  if (baseline == null || recent == null || baseline <= 0) {
-    return { className: "unavailable", label: "Learning self baseline" };
-  }
-  const index = recent / baseline * 100;
-  if (index < 90) return { className: "low", label: `${Math.round(100 - index)}% below own baseline` };
-  if (index < 96) return { className: "watch", label: `${Math.round(100 - index)}% below own baseline` };
-  if (index > 106) return { className: "high", label: `${Math.round(index - 100)}% above own baseline` };
-  return { className: "normal", label: "Stable vs own baseline" };
+function qualifyingPoints(panel: PanelSeries, range: HistoryRange): PanelPoint[] {
+  const candidates = panel.points.filter(
+    (point) => point.relative_yield_percent != null && point.comparison_minutes > 0,
+  );
+  if (range !== "month" && range !== "year") return candidates;
+  const typicalCoverage = median(candidates.map((point) => point.comparison_minutes));
+  if (typicalCoverage == null || typicalCoverage <= 0) return [];
+  return candidates.filter((point) => point.comparison_minutes >= typicalCoverage * 0.7);
 }
 
-function EfficiencyTrend({
+function recentYield(panel: PanelSeries, range: HistoryRange): number | null {
+  const values = qualifyingPoints(panel, range)
+    .map((point) => point.relative_yield_percent)
+    .filter((value): value is number => value != null && Number.isFinite(value));
+  return median(values.slice(-3)) ?? panel.range_relative_yield_percent;
+}
+
+function baselineModel(panel: PanelSeries, range: HistoryRange): BaselineModel {
+  const values = qualifyingPoints(panel, range)
+    .map((point) => point.relative_yield_percent)
+    .filter((value): value is number => value != null && Number.isFinite(value));
+  const requiredBucketCount = range === "year" ? 6 : 7;
+  if ((range === "month" || range === "year") && values.length >= requiredBucketCount) {
+    const baselineBucketCount = Math.min(
+      Math.max(4, Math.ceil(values.length / 3)),
+      values.length - 3,
+    );
+    const baseline = median(values.slice(0, baselineBucketCount));
+    if (baseline != null && baseline > 0) {
+      return {
+        mode: "self",
+        baseline,
+        baselineBucketCount,
+        validBucketCount: values.length,
+        requiredBucketCount,
+      };
+    }
+  }
+  return {
+    mode: "fleet",
+    baseline: 100,
+    baselineBucketCount: 0,
+    validBucketCount: values.length,
+    requiredBucketCount,
+  };
+}
+
+function relativeDelta(value: number, baseline: number): number {
+  return ((value / baseline) - 1) * 100;
+}
+
+function signedPercent(value: number): string {
+  return `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
+}
+
+function channelTone(panel: PanelSeries, range: HistoryRange): {
+  className: string;
+  label: string;
+  baseline: BaselineModel;
+  current: number | null;
+  delta: number | null;
+} {
+  const baseline = baselineModel(panel, range);
+  const current = recentYield(panel, range);
+  if (current == null) {
+    return { className: "unavailable", label: "No shared daylight samples", baseline, current, delta: null };
+  }
+  if (baseline.mode === "self") {
+    const delta = relativeDelta(current, baseline.baseline);
+    if (delta <= -8) return { className: "low", label: "Below usual output", baseline, current, delta };
+    if (delta <= -4) return { className: "watch", label: "Watch trend", baseline, current, delta };
+    if (delta >= 7) return { className: "high", label: "Above usual output", baseline, current, delta };
+    return { className: "normal", label: "Stable output", baseline, current, delta };
+  }
+  if (range === "month" || range === "year") {
+    const remaining = Math.max(0, baseline.requiredBucketCount - baseline.validBucketCount);
+    return {
+      className: "unavailable",
+      label: remaining ? `${remaining} more ${range === "year" ? "weeks" : "days"} of evidence` : "Reference pending",
+      baseline,
+      current,
+      delta: null,
+    };
+  }
+  const delta = current - 100;
+  if (delta <= -10) return { className: "low", label: "Below fleet", baseline, current, delta };
+  if (delta <= -4) return { className: "watch", label: "Below fleet", baseline, current, delta };
+  if (delta >= 7) return { className: "high", label: "Above fleet", baseline, current, delta };
+  return { className: "normal", label: "Near fleet", baseline, current, delta };
+}
+
+function smoothingWindow(range: HistoryRange): number {
+  if (range === "day") return 5;
+  if (range === "week") return 3;
+  return 5;
+}
+
+function HealthTrend({
   panel,
   range,
   start,
   end,
   bucketSeconds,
+  tone,
 }: {
   panel: PanelSeries;
   range: HistoryRange;
   start: string;
   end: string;
   bucketSeconds: number;
+  tone: string;
 }) {
-  const [activePointIndex, setActivePointIndex] = useState<number | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const model = useMemo(() => {
     const startMs = Date.parse(start);
     const endMs = Date.parse(end);
-    const values = panel.points
-      .map((point) => point.relative_yield_percent)
-      .filter((value): value is number => value != null);
-    if (!values.length) return null;
-    const rawMinimum = Math.min(100, ...values);
-    const rawMaximum = Math.max(100, ...values);
-    const spread = Math.max(30, rawMaximum - rawMinimum);
-    const minimum = Math.max(0, Math.floor((rawMinimum - spread * 0.18) / 10) * 10);
-    const maximum = Math.ceil((rawMaximum + spread * 0.18) / 10) * 10;
-    const y = (value: number) =>
-      height - ((value - minimum) / Math.max(1, maximum - minimum)) * height;
+    const windowSize = smoothingWindow(range);
+    const observed = qualifyingPoints(panel, range).flatMap((point) => {
+      if (point.relative_yield_percent == null) return [];
+      return [{ point, timestamp: Date.parse(point.timestamp), relative: point.relative_yield_percent }];
+    });
+    if (!observed.length) return null;
+
+    const y = (value: number) => {
+      const constrained = Math.max(chartFloor, Math.min(chartCeiling, value));
+      return chartHeight - ((constrained - chartFloor) / (chartCeiling - chartFloor)) * chartHeight;
+    };
+    const x = (timestamp: number) => ((timestamp - startMs) / Math.max(1, endMs - startMs)) * chartWidth;
     const segments: string[] = [];
+    const interactivePoints: Array<{ point: PanelPoint; timestamp: number; x: number; y: number; relative: number; trend: number }> = [];
     let commands: string[] = [];
+    let rollingValues: number[] = [];
     let previousTimestamp = 0;
-    for (const point of panel.points) {
-      const timestamp = Date.parse(point.timestamp);
-      const relative = point.relative_yield_percent;
-      const gap = previousTimestamp
-        && timestamp - previousTimestamp > bucketSeconds * 1000 * 1.5;
-      if (relative == null || gap) {
+
+    observed.forEach(({ point, timestamp, relative }) => {
+      const gap = previousTimestamp && timestamp - previousTimestamp > bucketSeconds * 1000 * 1.5;
+      if (gap) {
         if (commands.length) segments.push(commands.join(" "));
         commands = [];
+        rollingValues = [];
       }
-      if (relative != null) {
-        const x = ((timestamp - startMs) / Math.max(1, endMs - startMs)) * width;
-        commands.push(
-          `${commands.length ? "L" : "M"} ${x.toFixed(1)} ${y(relative).toFixed(1)}`,
-        );
-      }
+      rollingValues.push(relative);
+      const trend = median(rollingValues.slice(-windowSize)) ?? relative;
+      const pointX = x(timestamp);
+      const pointY = y(trend);
+      commands.push(`${commands.length ? "L" : "M"} ${pointX.toFixed(1)} ${pointY.toFixed(1)}`);
+      interactivePoints.push({ point, timestamp, x: pointX, y: pointY, relative, trend });
       previousTimestamp = timestamp;
-    }
-    if (commands.length) segments.push(commands.join(" "));
-    const interactivePoints = panel.points.flatMap((point) => {
-      if (point.relative_yield_percent == null) return [];
-      const timestamp = Date.parse(point.timestamp);
-      const comparisonMinutes = point.comparison_minutes;
-      return [{
-        point,
-        x: ((timestamp - startMs) / Math.max(1, endMs - startMs)) * width,
-        y: y(point.relative_yield_percent),
-        panelWatts: averageWatts(point.panel_kwh, comparisonMinutes || point.sample_minutes),
-        medianWatts: averageWatts(point.median_kwh, comparisonMinutes),
-      }];
     });
-    return {
-      minimum,
-      maximum,
-      medianY: y(100),
-      segments,
-      startMs,
-      endMs,
-      interactivePoints,
-    };
-  }, [bucketSeconds, end, panel.points, start]);
+    if (commands.length) segments.push(commands.join(" "));
+    return { startMs, endMs, segments, interactivePoints, referenceY: y(100) };
+  }, [bucketSeconds, end, panel, range, start]);
 
-  if (!model) {
-    return (
-      <div className="panel-history-graph empty">
-        No overlapping daytime samples in this range
-      </div>
-    );
-  }
+  if (!model) return <div className="panel-history-graph empty">No comparable daylight samples in this range</div>;
 
-  const active = activePointIndex == null ? null : model.interactivePoints[activePointIndex] ?? null;
-  const selectNearestPoint = (clientX: number, element: HTMLElement) => {
-    if (!model.interactivePoints.length) return;
+  const active = activeIndex == null ? null : model.interactivePoints[activeIndex] ?? null;
+  const selectNearest = (clientX: number, element: HTMLElement) => {
     const bounds = element.getBoundingClientRect();
-    const pointerRatio = (clientX - bounds.left) / Math.max(1, bounds.width);
-    const svgX = viewBoxLeft + pointerRatio * viewBoxWidth;
-    const ratio = Math.max(0, Math.min(1, svgX / width));
-    const targetTimestamp = model.startMs + ratio * Math.max(1, model.endMs - model.startMs);
-    let nearestIndex = 0;
-    let nearestDistance = Number.POSITIVE_INFINITY;
-    model.interactivePoints.forEach(({ point }, index) => {
-      const distance = Math.abs(Date.parse(point.timestamp) - targetTimestamp);
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearestIndex = index;
+    const pointerRatio = Math.max(0, Math.min(1, (clientX - bounds.left) / Math.max(1, bounds.width)));
+    const target = model.startMs + pointerRatio * Math.max(1, model.endMs - model.startMs);
+    let selected = 0;
+    let distance = Number.POSITIVE_INFINITY;
+    model.interactivePoints.forEach((item, index) => {
+      const candidate = Math.abs(item.timestamp - target);
+      if (candidate < distance) {
+        distance = candidate;
+        selected = index;
       }
     });
-    setActivePointIndex(nearestIndex);
+    setActiveIndex(selected);
   };
+
   return (
-    <div className="panel-history-graph">
+    <div className="panel-history-graph compact-health-graph">
       <div className={`panel-history-inspection-rail${active ? " active" : ""}`} role="status">
         {active ? (
           <>
             <time>{tooltipTimeLabel(active.point.timestamp)}</time>
-            <span className="panel"><i />{range === "day" ? "Panel" : "Panel avg"} <strong>{watts(active.panelWatts)}</strong></span>
-            <span className="median"><i />{range === "day" ? "Median" : "Median avg"} <strong>{watts(active.medianWatts)}</strong></span>
-            <small>{active.point.relative_yield_percent?.toFixed(1)}% of median</small>
+            <span className="panel"><i />Channel <strong>{active.relative.toFixed(1)}% of fleet</strong></span>
+            <span className="median"><i />Smoothed <strong>{active.trend.toFixed(1)}%</strong></span>
+            <small>{active.point.comparison_minutes.toLocaleString()} matched daylight minutes</small>
           </>
         ) : (
-          <small>Hover over the trend to compare this panel with the household median.</small>
+          <small>Hover to inspect the normalized output at a recorded interval.</small>
         )}
       </div>
       <div
         className="panel-history-plot"
         tabIndex={0}
-        aria-label={`${rangeLabels[range]} interactive relative panel yield. Move across the line or use arrow keys to inspect panel watts against the median.`}
-        onMouseMove={(event) => selectNearestPoint(event.clientX, event.currentTarget)}
-        onMouseLeave={() => setActivePointIndex(null)}
-        onFocus={() => setActivePointIndex((current) => current ?? model.interactivePoints.length - 1)}
-        onBlur={() => setActivePointIndex(null)}
+        aria-label={`${rangeLabels[range]} channel health trend. Use arrow keys to inspect recorded output relative to the household fleet.`}
+        onMouseMove={(event) => selectNearest(event.clientX, event.currentTarget)}
+        onMouseLeave={() => setActiveIndex(null)}
+        onFocus={() => setActiveIndex((current) => current ?? model.interactivePoints.length - 1)}
+        onBlur={() => setActiveIndex(null)}
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
           const direction = event.key === "ArrowLeft" ? -1 : 1;
-          setActivePointIndex((current) => Math.max(0, Math.min(model.interactivePoints.length - 1, (current ?? model.interactivePoints.length - 1) + direction)));
+          setActiveIndex((current) => Math.max(0, Math.min(model.interactivePoints.length - 1, (current ?? model.interactivePoints.length - 1) + direction)));
         }}
       >
         <svg
-          viewBox={`${viewBoxLeft} -8 ${viewBoxWidth} ${height + 20}`}
+          viewBox={`${chartViewBoxLeft} -4 ${chartViewBoxWidth} ${chartHeight + 10}`}
           preserveAspectRatio="none"
           role="img"
-          aria-label={`${rangeLabels[range]} relative panel yield; 100 percent matches the household median`}
+          aria-label={`${rangeLabels[range]} normalized channel output. One hundred percent is the household fleet median.`}
         >
-          <line x1="0" y1="0" x2={width} y2="0" className="edge-rule" />
-          <line x1="0" y1={height} x2={width} y2={height} className="edge-rule" />
-          <line x1="0" y1={model.medianY} x2={width} y2={model.medianY} className="median-rule" />
-          <text x="-5" y="7" textAnchor="end">{Math.round(model.maximum)}%</text>
-          <text x="-5" y={model.medianY + 4} textAnchor="end">100%</text>
-          <text x="-5" y={height} textAnchor="end">{Math.round(model.minimum)}%</text>
-          {model.segments.map((path, index) => (
-            <path className="efficiency-line" d={path} key={index} />
-          ))}
+          <line x1="0" y1="0" x2={chartWidth} y2="0" className="edge-rule" />
+          <line x1="0" y1={chartHeight} x2={chartWidth} y2={chartHeight} className="edge-rule" />
+          <line x1="0" y1={model.referenceY} x2={chartWidth} y2={model.referenceY} className="median-rule" />
+          <text x="-5" y="7" textAnchor="end">130%</text>
+          <text x="-5" y={model.referenceY + 4} textAnchor="end">100%</text>
+          <text x="-5" y={chartHeight} textAnchor="end">70%</text>
+          {model.segments.map((path, index) => <path className={`channel-health-line ${tone}`} d={path} key={index} />)}
           {active && (
             <>
-              <line className="panel-history-crosshair" x1={active.x} y1="0" x2={active.x} y2={height} />
-              <ellipse className="panel-history-hover-point" cx={active.x} cy={active.y} rx="2.2" ry="3.6" />
+              <line className="panel-history-crosshair" x1={active.x} y1="0" x2={active.x} y2={chartHeight} />
+              <circle className={`panel-history-hover-point ${tone}`} cx={active.x} cy={active.y} r="3" />
             </>
           )}
         </svg>
@@ -258,18 +292,28 @@ function EfficiencyTrend({
   );
 }
 
-export function PanelPerformanceHistory({ range, series, loading }: Props) {
-  const comparable = series?.devices.filter(
-    (panel) => panel.range_relative_yield_percent != null,
-  ).length ?? 0;
+export function PanelPerformanceHistory({ range, series, loading, refreshing = false }: Props) {
+  const comparable = series?.devices.filter((panel) => panel.range_relative_yield_percent != null).length ?? 0;
+  const toneCounts = useMemo(() => {
+    const counts = { normal: 0, watch: 0, low: 0, unavailable: 0 };
+    series?.devices.forEach((panel) => {
+      const tone = channelTone(panel, range).className;
+      if (tone === "normal" || tone === "high") counts.normal += 1;
+      else if (tone === "watch") counts.watch += 1;
+      else if (tone === "low") counts.low += 1;
+      else counts.unavailable += 1;
+    });
+    return counts;
+  }, [range, series]);
+
   return (
     <section className="panel-history-section glass-card">
       <div className="panel-history-heading">
         <div>
-          <p className="eyebrow">Individual channel evidence</p>
-          <h2>Panel + microinverter trends</h2>
+          <p className="eyebrow">Normalized performance</p>
+          <h2>Array performance</h2>
           <p>
-            The PVS reports one AC-output channel for each paired panel and microinverter. The line compares that combined output with the household median during the same observed daylight intervals. A 100% line tracks the median; gaps remain uncollected time.
+            Each row is one panel and its attached microinverter output channel. The line is normalized against the household fleet during the same recorded daylight intervals, so weather and time of day are compared fairly. Gaps stay gaps.
           </p>
         </div>
         <div className="panel-history-summary">
@@ -279,61 +323,84 @@ export function PanelPerformanceHistory({ range, series, loading }: Props) {
         </div>
       </div>
 
+      {series?.devices.length ? (
+        <div className="panel-health-summary-row" aria-label="Channel status summary">
+          <span><i className="normal" />{toneCounts.normal} stable</span>
+          <span><i className="watch" />{toneCounts.watch} watch</span>
+          <span><i className="low" />{toneCounts.low} below reference</span>
+          <span><i className="unavailable" />{toneCounts.unavailable} building evidence</span>
+        </div>
+      ) : null}
+
+      <div className={`panel-history-refresh-note${refreshing ? " is-refreshing" : ""}`} role="status">
+        {loading && !series
+          ? "Preparing saved channel evidence. Your recorded solar history stays on this computer."
+          : refreshing
+            ? "Showing the last recorded result while HelioSlate quietly checks for newer local samples."
+            : range === "year"
+              ? "Long-range evidence fills only as qualifying recorded weeks accumulate. Unobserved dates remain gaps."
+              : "Channel evidence is cached locally and refreshed quietly while this view is open."}
+      </div>
+
       {loading && !series ? (
-        <div className="panel-history-loading">Loading recorded panel performance…</div>
+        <div className="panel-history-loading">Loading recorded channel performance…</div>
       ) : series?.devices.length ? (
         <div className="panel-history-grid">
           {series.devices.map((panel, index) => {
-            const tone = longTermTone(panel, range);
+            const tone = channelTone(panel, range);
+            const evidence = qualifyingPoints(panel, range).length;
             return (
-              <article className="panel-history-card" key={panel.id}>
+              <article className="panel-history-card compact-channel-card" key={panel.id}>
                 <div className="panel-history-card-head">
                   <div>
                     <span>Panel {String(index + 1).padStart(2, "0")}</span>
-                    <small>{panel.serial_masked ?? panel.model ?? "Microinverter"}</small>
+                    <small>Channel {panel.serial_masked ?? panel.model ?? "unidentified"}</small>
                   </div>
                   <strong className={tone.className}>{tone.label}</strong>
                 </div>
-                <div className="panel-history-metrics">
+                <div className="panel-history-metrics compact-channel-metrics">
                   <div>
-                    <span>Recorded rolling 24h</span>
-                    <strong>{panelEnergy(panel.rolling_24h_kwh)}</strong>
-                    <small>{panel.rolling_24h_sample_minutes} observed minute buckets</small>
+                    <span>Recent yield</span>
+                    <strong>{tone.current == null ? "—" : `${tone.current.toFixed(1)}%`}</strong>
+                    <small>100% is fleet median</small>
                   </div>
-                  <div className="estimate">
-                    <span>30-day pace</span>
-                    <strong>{panelEnergy(panel.thirty_day_pace_kwh)}</strong>
-                    <small>Rolling 24h × 30 · estimate</small>
+                  <div className="baseline-metric">
+                    <span>{tone.baseline.mode === "self" ? "Vs own reference" : "Reference status"}</span>
+                    <strong>{tone.delta == null ? "—" : signedPercent(tone.delta)}</strong>
+                    <small>{tone.baseline.mode === "self" ? `${tone.baseline.baselineBucketCount} earlier intervals` : `${evidence} qualifying intervals`}</small>
                   </div>
                   <div>
-                    <span>{rangeLabels[range]} output</span>
-                    <strong>{panelEnergy(panel.range_panel_kwh)}</strong>
-                    <small>{panel.comparison_minutes} median comparisons</small>
+                    <span>Evidence</span>
+                    <strong>{evidence}</strong>
+                    <small>matched daylight samples</small>
                   </div>
                 </div>
-                <div className="panel-history-chart-title">
-                  <span>Relative-yield trend</span>
-                  <small>100% = household median</small>
+                <div className="panel-history-chart-area">
+                  <div className="panel-history-chart-title">
+                    <span>Normalized output trend</span>
+                    <small>Shared 70–130% scale · 100% = fleet</small>
+                  </div>
+                  <HealthTrend
+                    panel={panel}
+                    range={range}
+                    start={series.start}
+                    end={series.end}
+                    bucketSeconds={series.bucket_seconds}
+                    tone={tone.className}
+                  />
                 </div>
-                <EfficiencyTrend
-                  panel={panel}
-                  range={range}
-                  start={series.start}
-                  end={series.end}
-                  bucketSeconds={series.bucket_seconds}
-                />
               </article>
             );
           })}
         </div>
       ) : (
         <div className="panel-history-loading">
-          Channel history will appear after HelioSlate records microinverter samples.
+          <strong>No comparable channel evidence yet</strong>
+          <span>It appears after HelioSlate records matching daylight samples from this array.</span>
         </div>
       )}
       <p className="panel-history-footnote">
-        Relative yield is a field-comparison indicator, not separate panel health or inverter conversion efficiency. The 30-day pace always means 30 repetitions of the recorded
-        rolling 24-hour total—not the remainder of the calendar month.
+        This is a comparative output signal, not a diagnosis of a panel or microinverter component. A sustained deviation can be caused by shade, debris, wiring, module behavior, or inverter behavior. It uses only observed intervals and never fills missing data.
       </p>
     </section>
   );

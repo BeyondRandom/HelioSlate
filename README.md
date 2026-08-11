@@ -15,10 +15,30 @@ _Sanitized real-system capture; household and device identifiers have been remov
 
 ## What it provides
 
+### Latest live captures (v0.13.8)
+
+HelioSlate’s optional weather tile adds context without becoming a dependency:
+cached and unavailable states are explicit. **Array Performance** compares each
+panel + microinverter AC-output channel against the household median during
+matching recorded daylight intervals, so shared weather and sun-angle changes
+are not misread as a single-channel fault.
+
+![Live energy flow and source-aware routing](docs/images/v0.13.8-overview.png)
+![Weather-aware overview](docs/images/v0.13.8-weather.png)
+![Source and destination history](docs/images/v0.13.8-history.png)
+![Normalized array performance](docs/images/v0.13.8-array-performance.png)
+
+_All public captures are cropped and redacted; they do not include household
+names, gateway addresses, email addresses, serials, access tokens, or live URLs._
+
 - Live solar production, household consumption, import, and export flow.
 - Rolling day, week, month, and year history based only on observed intervals.
 - Persistent per-microinverter inventory, one-minute panel history, comparative
   yield, and interactive inspection.
+- Optional local weather conditions and short forecast context from Open-Meteo,
+  with clearly labelled cached and unavailable states.
+- Array Performance views that compare each panel/microinverter AC-output
+  channel with the household fleet during the same observed daylight intervals.
 - Rich CSV exports for system and panel measurements.
 - A lightweight background collector with a Windows notification-area icon.
 - Optional read-only household access through Tailscale without router port

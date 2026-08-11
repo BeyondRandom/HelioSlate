@@ -2,6 +2,21 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.13.8 - 2026-08-11
+
+- Added optional local weather conditions and forecast context through Open-Meteo,
+  with clear cached and unavailable states instead of silently substituting data.
+- Reframed the detailed channel view as **Array performance** and condensed it
+  into balanced, readable panel/channel rows with normalized output trends.
+- Kept panel and microinverter reporting honest: each row represents the one
+  combined AC-output channel exposed by the gateway, with collection gaps kept
+  visible rather than inferred.
+- Added a bounded session cache with quiet background refresh and range
+  preloading for Array Performance, so a returning dashboard can render its
+  latest evidence immediately while complete history refreshes in the background.
+- Refreshed the public documentation with cropped, redacted live dashboard
+  captures for energy flow, weather, history, and normalized array health.
+
 ## 0.13.6 - 2026-08-09
 
 - Trimmed the grid-import route to a true 90-degree L so neither its line nor

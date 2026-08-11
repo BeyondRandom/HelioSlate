@@ -1,4 +1,4 @@
-import type { HistoryLedger, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, OnboardingFunnelStatus, PanelHistory, PanelPerformanceSeries, RemoteAccessStatus, RemoteSession, SetupStatus, Snapshot, TariffSettings } from "./types";
+import type { HistoryLedger, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, OnboardingFunnelStatus, PanelHistory, PanelPerformanceSeries, RemoteAccessStatus, RemoteSession, SetupStatus, Snapshot, TariffSettings, WeatherLocationSearchResult, WeatherResponse } from "./types";
 
 let dashboardRegistration: { id: string; label: string } | null = null;
 
@@ -118,6 +118,14 @@ export const api = {
         export_credit_per_kwh: exportCreditPerKwh,
         import_cost_per_kwh: importCostPerKwh,
       }),
+    }),
+  weather: () => request<WeatherResponse>("/api/v1/weather"),
+  searchWeatherLocations: (query: string) =>
+    request<WeatherLocationSearchResult[]>(`/api/v1/weather/search?q=${encodeURIComponent(query)}`),
+  saveWeatherLocation: (latitude: number, longitude: number, label: string) =>
+    request<WeatherResponse>("/api/v1/settings/weather", {
+      method: "POST",
+      body: JSON.stringify({ latitude, longitude, label }),
     }),
   setupStatus: () => request<SetupStatus>("/api/v1/setup/status"),
   nodeStatus: () => request<NodeStatus>("/api/v1/node/status"),

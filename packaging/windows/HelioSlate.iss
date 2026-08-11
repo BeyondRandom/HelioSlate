@@ -1,5 +1,5 @@
 #define MyAppName "HelioSlate"
-#define MyAppVersion "0.13.6"
+#define MyAppVersion "0.13.8"
 #define MyAppPublisher "HelioSlate"
 #define MyAppExeName "HelioSlate.exe"
 

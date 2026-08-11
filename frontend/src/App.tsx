@@ -7,7 +7,8 @@ import { FleetHealthDashboard } from "./components/FleetHealthDashboard";
 import { MiniChart } from "./components/MiniChart";
 import { PowerFlow } from "./components/PowerFlow";
 import { SetupDialog } from "./components/SetupDialog";
-import type { Device, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, RemoteSession, Snapshot, TariffSettings } from "./types";
+import { WeatherCard } from "./components/WeatherCard";
+import type { Device, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, RemoteSession, Snapshot, TariffSettings, WeatherResponse } from "./types";
 
 type Page = "overview" | "history" | "grid" | "panels" | "household" | "system";
 type EmailDraft = { to: string; subject: string; body: string; mailtoUrl: string };
@@ -107,6 +108,8 @@ export default function App() {
   const [nodeStatus, setNodeStatus] = useState<NodeStatus | null>(null);
   const [panelHistory, setPanelHistory] = useState<PanelHistory | null>(null);
   const [householdAccess, setHouseholdAccess] = useState<HouseholdAccess | null>(null);
+  const [weather, setWeather] = useState<WeatherResponse | null>(null);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
   const [remoteSession, setRemoteSession] = useState<RemoteSession | null>(null);
   const [page, setPage] = useState<Page>("overview");
   const [setupOpen, setSetupOpen] = useState(false);
@@ -181,6 +184,12 @@ export default function App() {
       api.ledger().then(setLedger).catch(() => undefined);
       api.panelHistory().then(setPanelHistory).catch(() => undefined);
     };
+    const refreshWeather = () => api.weather()
+      .then((nextWeather) => {
+        setWeather(nextWeather);
+        setWeatherError(null);
+      })
+      .catch((reason: unknown) => setWeatherError(reason instanceof Error ? reason.message : "Weather is temporarily unavailable."));
     let snapshotRetry: number | undefined;
     let snapshotFailures = 0;
     const loadSnapshot = () => api.snapshot()
@@ -204,6 +213,7 @@ export default function App() {
     loadSnapshot();
     snapshotRetry = window.setInterval(loadSnapshot, PRIVATE_NETWORK_RETRY_DELAY_MS);
     refreshHistory();
+    refreshWeather();
     api.tariff().then(setTariff).catch(() => undefined);
     api.nodeStatus().then(setNodeStatus).catch(() => undefined);
     const refreshAccess = () => {
@@ -222,11 +232,13 @@ export default function App() {
       if (eventFailures >= PRIVATE_NETWORK_RETRY_LIMIT) events.close();
     };
     const timer = window.setInterval(refreshHistory, 30_000);
+    const weatherTimer = window.setInterval(refreshWeather, 15 * 60_000);
     const accessTimer = window.setInterval(refreshAccess, 5_000);
     return () => {
       events.close();
       if (snapshotRetry !== undefined) window.clearInterval(snapshotRetry);
       window.clearInterval(timer);
+      window.clearInterval(weatherTimer);
       window.clearInterval(accessTimer);
     };
   }, [remoteSession?.remote, remoteSession?.status]);
@@ -347,6 +359,14 @@ export default function App() {
             history={history}
             ledger={ledger}
             householdAccess={householdAccess}
+            weather={weather}
+            weatherError={weatherError}
+            weatherReadOnly={isRemote || nodeStatus?.mode === "client"}
+            onSaveWeather={async (latitude, longitude, label) => {
+              const nextWeather = await api.saveWeatherLocation(latitude, longitude, label);
+              setWeather(nextWeather);
+              setWeatherError(null);
+            }}
           />
         )}
         {page === "history" && <History history={history} />}
@@ -518,12 +538,20 @@ function Overview({
   history,
   ledger,
   householdAccess,
+  weather,
+  weatherError,
+  weatherReadOnly,
+  onSaveWeather,
 }: {
   snapshot: Snapshot;
   exporting: boolean;
   history: HistorySample[];
   ledger: HistoryLedger | null;
   householdAccess: HouseholdAccess | null;
+  weather: WeatherResponse | null;
+  weatherError: string | null;
+  weatherReadOnly: boolean;
+  onSaveWeather: (latitude: number, longitude: number, label: string) => Promise<void>;
 }) {
   const today = ledger?.periods.day;
   const breakdown = energyBreakdown(
@@ -544,6 +572,7 @@ function Overview({
         <MetricCard tone="home" label="Home consumption" value={power(snapshot.flow.home_w.value)} note="Using now" />
         <MetricCard tone={exporting ? "export" : "import"} label={exporting ? "Grid export" : "Grid import"} value={power(exporting ? snapshot.flow.grid_export_w.value : snapshot.flow.grid_import_w.value)} note={exporting ? "Surplus leaving" : "Power returning"} />
       </section>
+      <WeatherCard weather={weather} error={weatherError} readOnly={weatherReadOnly} onSave={onSaveWeather} />
       <MiniChart history={history} />
       <section className="today-card glass-card">
         <div className="card-heading"><div><p className="eyebrow">Rolling ledger</p><h2>Past 24 hours</h2></div><span className="subtle">Energy only</span></div>

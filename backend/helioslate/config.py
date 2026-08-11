@@ -49,6 +49,9 @@ class AppConfig(BaseModel):
     start_minimized: bool = False
     export_credit_per_kwh: float | None = Field(default=None, ge=0, le=10)
     import_cost_per_kwh: float | None = Field(default=None, ge=0, le=10)
+    weather_latitude: float | None = Field(default=None, ge=-90, le=90)
+    weather_longitude: float | None = Field(default=None, ge=-180, le=180)
+    weather_location_label: str | None = Field(default=None, max_length=100)
 
     @field_validator("pvs_host")
     @classmethod

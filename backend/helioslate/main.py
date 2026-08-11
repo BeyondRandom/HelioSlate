@@ -15,8 +15,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import httpx
 import qrcode
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -37,6 +38,7 @@ from helioslate.api.schemas import (
     TailscaleOAuthIntegrationRequest,
     TariffRequest,
     TrustRequest,
+    WeatherLocationRequest,
 )
 from helioslate.config import ConfigStore, default_data_dir
 from helioslate.diagnostics.export import create_diagnostics_zip
@@ -76,6 +78,7 @@ from helioslate.pvs.errors import CertificateChangedError, CertificateNotTrusted
 from helioslate.pvs.policy import ReadQuery
 from helioslate.pvs.transport import PublicPvsProbe, ReadOnlyPvsTransport
 from helioslate.services.collector import Collector
+from helioslate.services.weather import WeatherService, WeatherUnavailable
 from helioslate.storage.history import HistoryStore
 
 logger = logging.getLogger(__name__)
@@ -101,6 +104,7 @@ def create_app(
     pairing = PairingStore(app_data / "network.db")
     household = HouseholdStore(app_data / "access.db")
     collector = Collector(store, history)
+    weather = WeatherService(store, app_data / "weather-cache.json")
     credentials = WindowsCredentialStore()
     server_credentials = ServerCredentialStore()
     tailscale_credentials = TailscaleCredentialStore()
@@ -175,6 +179,7 @@ def create_app(
     app.state.history = history
     app.state.pairing = pairing
     app.state.household = household
+    app.state.weather = weather
 
     remote_attempts: dict[str, deque[float]] = defaultdict(deque)
     remote_read_paths = {
@@ -188,6 +193,7 @@ def create_app(
         "/api/v1/panels",
         "/api/v1/panels/series",
         "/api/v1/settings/tariff",
+        "/api/v1/weather",
         "/api/v1/node/status",
         "/api/v1/remote/session",
     }
@@ -326,6 +332,7 @@ def create_app(
                 "/api/v1/panels",
                 "/api/v1/panels/series",
                 "/api/v1/settings/tariff",
+                "/api/v1/weather",
                 "/api/v1/node/status",
             }
             if path not in allowed_reads:
@@ -362,7 +369,7 @@ def create_app(
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Permissions-Policy"] = (
-            "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+            "camera=(), microphone=(), geolocation=(self), payment=(), usb=()"
         )
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -731,6 +738,55 @@ def create_app(
             "export_credit_per_kwh": config.export_credit_per_kwh,
             "import_cost_per_kwh": config.import_cost_per_kwh,
         }
+
+    @app.get("/api/v1/weather")
+    async def current_weather() -> dict[str, Any]:
+        if store.load().node_mode == "client":
+            payload = await remote_client().request_json("/api/v1/weather")
+            if not isinstance(payload, dict):
+                raise HTTPException(status_code=502, detail="Invalid server response")
+            return payload
+        try:
+            return await weather.get()
+        except WeatherUnavailable as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+
+    @app.get("/api/v1/weather/search")
+    async def search_weather_locations(
+        q: str = Query(min_length=2, max_length=100),
+    ) -> list[dict[str, Any]]:
+        if store.load().node_mode == "client":
+            raise HTTPException(
+                status_code=403,
+                detail="Choose the home weather location on the HelioSlate host",
+            )
+        try:
+            return await weather.search(q.strip())
+        except httpx.HTTPError as error:
+            raise HTTPException(
+                status_code=502,
+                detail="Location search is temporarily unavailable",
+            ) from error
+
+    @app.post("/api/v1/settings/weather")
+    async def save_weather_location(body: WeatherLocationRequest) -> dict[str, Any]:
+        if store.load().node_mode == "client":
+            raise HTTPException(
+                status_code=403,
+                detail="Choose the home weather location on the HelioSlate host",
+            )
+        config = store.load()
+        # Roughly 100-metre precision is sufficient for weather while avoiding
+        # storage of an unnecessarily exact home coordinate.
+        config.weather_latitude = round(body.latitude, 3)
+        config.weather_longitude = round(body.longitude, 3)
+        config.weather_location_label = body.label.strip()
+        store.save(config)
+        weather.invalidate()
+        try:
+            return await weather.get()
+        except WeatherUnavailable as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
 
     @app.get("/api/v1/node/status")
     async def node_status(request: Request) -> dict[str, object]:

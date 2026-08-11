@@ -333,3 +333,58 @@ export interface TariffSettings {
   export_credit_per_kwh: number | null;
   import_cost_per_kwh: number | null;
 }
+
+export type WeatherConditionKey =
+  | "clear" | "mainly-clear" | "partly-cloudy" | "overcast"
+  | "fog" | "rime-fog" | "drizzle" | "freezing-drizzle"
+  | "rain" | "freezing-rain" | "snow" | "snow-grains"
+  | "rain-showers" | "snow-showers" | "thunderstorm"
+    | "thunderstorm-hail" | "unavailable" | "unknown";
+
+export interface WeatherCurrent {
+  temperature_f: number | null;
+  apparent_temperature_f: number | null;
+  humidity_percent: number | null;
+  precipitation_in: number | null;
+  weather_code: number | null;
+  condition_key: WeatherConditionKey;
+  condition_label: string;
+  cloud_cover_percent: number | null;
+  wind_mph: number | null;
+  wind_gust_mph: number | null;
+  is_day: boolean;
+  shortwave_radiation_w_m2: number | null;
+}
+
+export interface WeatherDay {
+  date: string;
+  weather_code: number | null;
+  condition_key: WeatherConditionKey;
+  condition_label: string;
+  temp_max_f: number | null;
+  temp_min_f: number | null;
+  precip_probability_percent: number | null;
+  sunrise: string | null;
+  sunset: string | null;
+  shortwave_radiation_mj_m2: number | null;
+}
+
+  export interface WeatherResponse {
+    configured: boolean;
+    unavailable?: boolean;
+    message?: string;
+  provider: string;
+  attribution_url: string;
+  location_label?: string;
+  timezone?: string | null;
+  fetched_at?: string;
+  stale?: boolean;
+  current?: WeatherCurrent;
+  daily?: WeatherDay[];
+}
+
+export interface WeatherLocationSearchResult {
+  label: string;
+  latitude: number;
+  longitude: number;
+}
