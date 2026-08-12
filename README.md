@@ -23,9 +23,20 @@ panel + microinverter AC-output channel against the household median during
 matching recorded daylight intervals, so shared weather and sun-angle changes
 are not misread as a single-channel fault.
 
+#### Live energy routing
+
 ![Live energy flow and source-aware routing](docs/images/v0.13.8-overview.png)
+
+#### Weather context
+
 ![Weather-aware overview](docs/images/v0.13.8-weather.png)
+
+#### Source and destination history
+
 ![Source and destination history](docs/images/v0.13.8-history.png)
+
+#### Normalized array performance
+
 ![Normalized array performance](docs/images/v0.13.8-array-performance.png)
 
 _All public captures are cropped and redacted; they do not include household
