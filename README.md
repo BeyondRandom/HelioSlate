@@ -15,7 +15,7 @@ _Sanitized real-system capture; household and device identifiers have been remov
 
 ## What it provides
 
-### Latest live captures (v0.13.8)
+### Dashboard captures (v0.13.8)
 
 HelioSlate’s optional weather tile adds context without becoming a dependency:
 cached and unavailable states are explicit. **Array Performance** compares each
@@ -133,6 +133,20 @@ During first-time setup:
 
 The host must be awake and signed in for collection and remote dashboards to
 remain available.
+
+## System vitals and optional storage
+
+The Panels page shows the PVS6 gateway's whole-system lifetime production
+counter, reported microinverter heat-sink temperatures, and optional battery
+telemetry. When storage is detected, HelioSlate can show charge level, current
+power, stored energy, estimated backup time, and the gateway-reported operating
+state. Systems without storage receive an explicit no-battery state instead of
+zero-filled gateway placeholders being presented as hardware.
+
+![HelioSlate System Vitals with a virtual battery test environment](docs/images/v0.13.9-virtual-battery.jpg)
+
+_Sanitized virtual-battery test environment; every value in this capture is
+illustrative and does not represent a real household or battery installation._
 
 ## History semantics
 

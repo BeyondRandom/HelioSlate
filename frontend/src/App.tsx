@@ -380,7 +380,7 @@ export default function App() {
             onSaveTariff={async (exportRate, importRate) => setTariff(await api.saveTariff(exportRate, importRate))}
           />
         )}
-        {page === "panels" && <Panels devices={snapshot.inverters} history={panelHistory} />}
+        {page === "panels" && <Panels snapshot={snapshot} history={panelHistory} />}
         {page === "household" && isRemote && (
           <RemoteHousehold session={remoteSession} householdName={nodeStatus?.server_name || "HelioSlate household"} />
         )}
@@ -920,12 +920,14 @@ function ExchangeCard({ label, value, tone, period }: { label: string; value: nu
   );
 }
 
-function Panels({ devices, history }: { devices: Device[]; history: PanelHistory | null }) {
+function Panels({ snapshot, history }: { snapshot: Snapshot; history: PanelHistory | null }) {
+  const devices = snapshot.inverters;
   const reporting = devices.filter((device) => device.power_w != null);
   const median = reporting.length ? [...reporting].map((device) => device.power_w as number).sort((a, b) => a - b)[Math.floor(reporting.length / 2)] : null;
   const series = new Map(history?.devices.map((device) => [device.id, device]) ?? []);
   return (
     <div className="section-page">
+      <SystemVitals snapshot={snapshot} />
       <section className="panel-summary glass-card"><div><p className="eyebrow">Panel + microinverter inventory</p><h2>{devices.length} known channels</h2><p>Each channel is the combined AC output of one panel and its paired microinverter. A weak channel identifies where to investigate, but power alone cannot distinguish shade, panel, wiring, or inverter causes.</p></div><div><small>Reporting now</small><strong>{reporting.length} / {devices.length}</strong><small>Median {power(median)}</small></div></section>
       <div className="panel-grid">
         {devices.map((device, index) => {
@@ -949,7 +951,11 @@ function Panels({ devices, history }: { devices: Device[]; history: PanelHistory
                 observedWh={panelSeries?.observed_wh ?? 0}
                 medianWh={panelSeries?.median_wh ?? 0}
               />
-              <div className="panel-meta"><span>{device.temperature_c ? `${device.temperature_c.toFixed(0)}°C` : "—"}</span><span>{device.model || "Microinverter"}</span></div>
+              <div className="panel-device-facts">
+                <span><small>Lifetime energy</small><strong>{device.energy_kwh == null ? "Not reported" : energy(device.energy_kwh)}</strong></span>
+                <span><small>Microinverter heat-sink</small><strong>{device.temperature_c == null ? "Not reported" : `${device.temperature_c.toFixed(0)}°C`}</strong></span>
+              </div>
+              <div className="panel-meta"><span>Device-reported telemetry</span><span>{device.model || "Microinverter"}</span></div>
             </article>
           );
         })}
@@ -959,6 +965,76 @@ function Panels({ devices, history }: { devices: Device[]; history: PanelHistory
       />
       {!devices.length && <section className="glass-card empty-state"><PanelsIcon /><h2>No inverter data yet</h2><p>Panel cards will appear after authenticated discovery finds inverter objects.</p></section>}
     </div>
+  );
+}
+
+function SystemVitals({ snapshot }: { snapshot: Snapshot }) {
+  const [lifetimeUnit, setLifetimeUnit] = useState<"kWh" | "MWh">("kWh");
+  const thermalChannels = snapshot.inverters.filter((device) => device.temperature_c != null);
+  const temperatures = thermalChannels.map((device) => device.temperature_c as number).sort((left, right) => left - right);
+  const maximumTemperature = temperatures.length ? temperatures[temperatures.length - 1] : null;
+  const medianTemperature = temperatures.length
+    ? temperatures.length % 2
+      ? temperatures[Math.floor(temperatures.length / 2)]
+      : (temperatures[temperatures.length / 2 - 1] + temperatures[temperatures.length / 2]) / 2
+    : null;
+  const storage = snapshot.storage;
+  const lifetimeValue = snapshot.energy.solar_kwh == null
+    ? "—"
+    : lifetimeUnit === "kWh"
+      ? `${snapshot.energy.solar_kwh.toFixed(1)} kWh`
+      : `${(snapshot.energy.solar_kwh / 1000).toFixed(snapshot.energy.solar_kwh >= 10_000 ? 2 : 3)} MWh`;
+  return (
+    <section className={`system-vitals glass-card ${storage.detected ? "has-storage" : "no-storage"}`}>
+      <div className="system-vitals-heading">
+        <div><p className="eyebrow">System vitals</p><h2>Lifetime, storage, and thermal evidence</h2></div>
+        <span className="subtle">Device reported · read only</span>
+      </div>
+      {storage.detected && (
+        <div className="system-vitals-art" aria-hidden="true">
+          <img src="/assets/system-vitals-cutaway.png" alt="" />
+        </div>
+      )}
+      <div className="system-vitals-grid">
+        <article className="vital-card lifetime-vital">
+          <span>System lifetime production</span>
+          <div className="lifetime-value-row">
+            <strong>{lifetimeValue}</strong>
+            {snapshot.energy.solar_kwh != null && (
+              <button
+                className="energy-unit-toggle"
+                type="button"
+                onClick={() => setLifetimeUnit((unit) => unit === "kWh" ? "MWh" : "kWh")}
+                aria-label={`Show lifetime energy in ${lifetimeUnit === "kWh" ? "megawatt-hours" : "kilowatt-hours"}`}
+                title={`Show in ${lifetimeUnit === "kWh" ? "MWh" : "kWh"}`}
+              >
+                {lifetimeUnit === "kWh" ? "MWh" : "kWh"}
+              </button>
+            )}
+          </div>
+          <p>{snapshot.energy.solar_kwh == null ? "The gateway did not report a system lifetime counter." : "Gateway-reported solar lifetime counter."}</p>
+        </article>
+        <article className="vital-card thermal-vital">
+          <span>Microinverter heat-sinks</span>
+          <strong>{maximumTemperature == null ? "Not reported" : `${maximumTemperature.toFixed(0)}°C max`}</strong>
+          <p>{medianTemperature == null ? "No channel temperature evidence is available." : `${medianTemperature.toFixed(0)}°C median across reporting channels.`}</p>
+          <small>{thermalChannels.length} of {snapshot.inverters.length} reporting</small>
+        </article>
+        <article className={`vital-card storage-vital ${storage.detected ? "" : "empty-storage"}`}>
+          <span>Battery storage</span>
+          <strong>{storage.detected ? (storage.state_of_charge_percent == null ? "Detected" : `${storage.state_of_charge_percent.toFixed(0)}% charged`) : "No battery reported"}</strong>
+          <p>{storage.detected ? (storage.state || "Storage telemetry is present; operating state was not reported.") : "This PVS6 has not supplied affirmative storage evidence."}</p>
+          {storage.detected && (
+            <small>{[
+                storage.power_w == null ? null : `${power(Math.abs(storage.power_w))} signed power`,
+                storage.energy_kwh == null ? null : `${energy(storage.energy_kwh)} stored`,
+                storage.backup_minutes == null ? null : `${Math.round(storage.backup_minutes)} min backup`,
+              ].filter(Boolean).join(" · ") || "Additional battery values were not reported."}</small>
+          )}
+          {!storage.detected && <img className="storage-empty-art" src="/assets/system-vitals-no-battery.png" alt="" aria-hidden="true" />}
+        </article>
+      </div>
+    </section>
   );
 }
 

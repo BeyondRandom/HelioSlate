@@ -2,6 +2,21 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.13.9 - 2026-08-24
+
+- Added conservative battery detection and storage telemetry for charge level,
+  signed power, stored energy, backup time, and device-reported operating state.
+- Added a Panels-page System Vitals summary for gateway lifetime production,
+  microinverter heat-sink temperatures, and battery availability.
+- Added an accessible kWh/MWh lifetime-energy switch and simplified thermal and
+  no-battery messaging to keep implementation details out of the homeowner UI.
+- Added per-channel lifetime energy and heat-sink temperature where the PVS6
+  reports them, while keeping unavailable values explicit rather than inferred.
+- Preserved lifetime energy and temperature across inventory refreshes and
+  legacy history-database upgrades.
+- Added a responsive illustrated no-battery state matching HelioSlate's visual
+  design.
+
 ## 0.13.8 - 2026-08-11
 
 - Added optional local weather conditions and forecast context through Open-Meteo,

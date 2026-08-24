@@ -59,6 +59,14 @@ export interface Snapshot {
   };
   meters: Device[];
   inverters: Device[];
+  storage: {
+    detected: boolean;
+    power_w: number | null;
+    energy_kwh: number | null;
+    state_of_charge_percent: number | null;
+    backup_minutes: number | null;
+    state: string | null;
+  };
   warnings: string[];
   raw_unknown_paths: string[];
 }

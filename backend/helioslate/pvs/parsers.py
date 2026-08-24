@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import statistics
 from datetime import UTC, datetime
 from typing import Any
@@ -15,6 +16,7 @@ from helioslate.domain.models import (
     Measurement,
     PowerFlow,
     Snapshot,
+    StorageInfo,
 )
 
 
@@ -116,6 +118,7 @@ def parse_snapshot(
 
     meters = parse_devices(meter_values, "meter")
     inverters = parse_devices(inverter_values, "inverter")
+    storage = parse_storage(live_values)
     classify_inverter_performance(inverters, solar_w)
     known_paths = {
         "/sys/livedata/time",
@@ -176,7 +179,52 @@ def parse_snapshot(
         ),
         meters=meters,
         inverters=inverters,
+        storage=storage,
         raw_unknown_paths=sorted(set(live_values) - known_paths),
+    )
+
+
+def parse_storage(values: dict[str, Any]) -> StorageInfo:
+    """Normalize optional PVS storage telemetry without inventing a battery.
+
+    Some no-storage gateways expose zero-filled ESS fields. Those placeholders are
+    not affirmative hardware evidence, so a battery is detected only when at least
+    one reading is non-zero or the gateway reports a meaningful storage state.
+    """
+
+    power_kw = finite_number(values.get("/sys/livedata/ess_p"))
+    energy_kwh = nonnegative_number(values.get("/sys/livedata/ess_en"))
+    state_of_charge = bounded_number(values.get("/sys/livedata/soc"), 0, 100)
+    backup_minutes = nonnegative_number(
+        values.get("/sys/livedata/backupTimeRemaining")
+    )
+    state = string_or_none(values.get("/sys/livedata/midstate"))
+    state = state.strip() if state else None
+    meaningful_state = state is not None and state.casefold() not in {
+        "",
+        "0",
+        "none",
+        "null",
+        "unknown",
+        "unavailable",
+        "not available",
+    }
+    detected = bool(
+        meaningful_state
+        or (power_kw is not None and power_kw != 0)
+        or (energy_kwh is not None and energy_kwh > 0)
+        or (state_of_charge is not None and state_of_charge > 0)
+        or (backup_minutes is not None and backup_minutes > 0)
+    )
+    if not detected:
+        return StorageInfo()
+    return StorageInfo(
+        detected=True,
+        power_w=power_kw * 1000 if power_kw is not None else None,
+        energy_kwh=energy_kwh,
+        state_of_charge_percent=state_of_charge,
+        backup_minutes=backup_minutes,
+        state=state if meaningful_state else None,
     )
 
 
@@ -248,6 +296,21 @@ def scaled_number(value: Any, scale: float) -> float | None:
         return float(value) * scale
     except (TypeError, ValueError):
         return None
+
+
+def finite_number(value: Any) -> float | None:
+    parsed = scaled_number(value, 1)
+    return parsed if parsed is not None and math.isfinite(parsed) else None
+
+
+def nonnegative_number(value: Any) -> float | None:
+    parsed = finite_number(value)
+    return parsed if parsed is not None and parsed >= 0 else None
+
+
+def bounded_number(value: Any, minimum: float, maximum: float) -> float | None:
+    parsed = finite_number(value)
+    return parsed if parsed is not None and minimum <= parsed <= maximum else None
 
 
 def first_number(values: dict[str, Any], *keys: str) -> float | None:

@@ -46,6 +46,15 @@ class EnergyTotals(BaseModel):
     exported_kwh: float | None = None
 
 
+class StorageInfo(BaseModel):
+    detected: bool = False
+    power_w: float | None = None
+    energy_kwh: float | None = None
+    state_of_charge_percent: float | None = None
+    backup_minutes: float | None = None
+    state: str | None = None
+
+
 class GatewayInfo(BaseModel):
     model: str = "SunPower PVS6"
     firmware: str | None = None
@@ -88,6 +97,6 @@ class Snapshot(BaseModel):
     connection: ConnectionState
     meters: list[Device] = Field(default_factory=list)
     inverters: list[Device] = Field(default_factory=list)
+    storage: StorageInfo = Field(default_factory=StorageInfo)
     warnings: list[str] = Field(default_factory=list)
     raw_unknown_paths: list[str] = Field(default_factory=list)
-

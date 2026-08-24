@@ -51,6 +51,7 @@ class PanelInventory(Base):
     model: Mapped[str | None] = mapped_column(String(160))
     serial_masked: Mapped[str | None] = mapped_column(String(160))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_energy_kwh: Mapped[float | None] = mapped_column(Float)
     last_temperature_c: Mapped[float | None] = mapped_column(Float)
 
 
@@ -88,6 +89,16 @@ class HistoryStore:
                     connection.exec_driver_sql(
                         f"ALTER TABLE minute_samples ADD COLUMN {column} DATETIME"
                     )
+            panel_columns = {
+                row[1]
+                for row in connection.exec_driver_sql(
+                    "PRAGMA table_info(panel_inventory)"
+                )
+            }
+            if "last_energy_kwh" not in panel_columns:
+                connection.exec_driver_sql(
+                    "ALTER TABLE panel_inventory ADD COLUMN last_energy_kwh FLOAT"
+                )
 
     def record(self, snapshot: Snapshot) -> None:
         if snapshot.connection.mode != "live" or snapshot.connection.state != "live":
@@ -103,6 +114,7 @@ class HistoryStore:
                         model=device.model,
                         serial_masked=device.serial_masked,
                         last_seen_at=device.measured_at or observed_at,
+                        last_energy_kwh=device.energy_kwh,
                         last_temperature_c=device.temperature_c,
                     )
                     session.add(inventory)
@@ -112,6 +124,8 @@ class HistoryStore:
                         device.serial_masked or inventory.serial_masked
                     )
                     inventory.last_seen_at = device.measured_at or observed_at
+                    if device.energy_kwh is not None:
+                        inventory.last_energy_kwh = device.energy_kwh
                     if device.temperature_c is not None:
                         inventory.last_temperature_c = device.temperature_c
                 if device.power_w is not None:
@@ -197,6 +211,7 @@ class HistoryStore:
                     model=panel.model,
                     serial_masked=panel.serial_masked,
                     power_w=None,
+                    energy_kwh=panel.last_energy_kwh,
                     temperature_c=panel.last_temperature_c,
                     measured_at=last_seen,
                     freshness=freshness,

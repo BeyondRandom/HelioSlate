@@ -1,4 +1,5 @@
 import csv
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
@@ -7,6 +8,34 @@ import pytest
 
 from helioslate.services.adapters import FixtureAdapter
 from helioslate.storage.history import HistoryStore
+
+
+def test_existing_panel_inventory_is_migrated_for_lifetime_energy(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "history.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE panel_inventory (
+                id VARCHAR(160) PRIMARY KEY,
+                model VARCHAR(160),
+                serial_masked VARCHAR(160),
+                last_seen_at DATETIME NOT NULL,
+                last_temperature_c FLOAT
+            )
+            """
+        )
+
+    store = HistoryStore(path)
+    with store.engine.connect() as connection:
+        columns = {
+            row[1]
+            for row in connection.exec_driver_sql(
+                "PRAGMA table_info(panel_inventory)"
+            )
+        }
+    assert "last_energy_kwh" in columns
 
 
 async def test_fixture_data_is_never_persisted_as_live_history(tmp_path: Path) -> None:
@@ -50,6 +79,8 @@ async def test_panel_inventory_persists_and_series_compares_aligned_median(
     snapshot.inverters = snapshot.inverters[:2]
     snapshot.inverters[0].power_w = 100
     snapshot.inverters[1].power_w = 300
+    snapshot.inverters[0].energy_kwh = 812.5
+    snapshot.inverters[0].temperature_c = 43.25
     store.record(snapshot)
 
     panel_series = store.panel_series()
@@ -68,6 +99,8 @@ async def test_panel_inventory_persists_and_series_compares_aligned_median(
     assert len(snapshot.inverters) == 2
     assert all(device.power_w is None for device in snapshot.inverters)
     assert all(device.state in {"stale", "offline"} for device in snapshot.inverters)
+    assert snapshot.inverters[0].energy_kwh == 812.5
+    assert snapshot.inverters[0].temperature_c == 43.25
 
 
 async def test_panel_performance_tracks_relative_yield_and_30_day_pace(
