@@ -7,7 +7,7 @@ from math import ceil
 from pathlib import Path
 from statistics import median
 
-from sqlalchemy import DateTime, Float, Integer, String, create_engine, select
+from sqlalchemy import DateTime, Float, Integer, String, create_engine, func, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from helioslate.domain.models import Device, Freshness, Snapshot
@@ -477,6 +477,30 @@ class HistoryStore:
             }
             for sample in samples
         ]
+
+    def collection_summary(self) -> dict[str, int | str | None]:
+        statement = select(
+            func.count(MinuteSample.timestamp),
+            func.min(MinuteSample.timestamp),
+            func.max(MinuteSample.timestamp),
+        )
+        with Session(self.engine) as session:
+            sample_minutes, first_observed_at, last_observed_at = session.execute(
+                statement
+            ).one()
+        return {
+            "sample_minutes": int(sample_minutes),
+            "first_observed_at": (
+                normalize_utc(first_observed_at).isoformat()
+                if first_observed_at is not None
+                else None
+            ),
+            "last_observed_at": (
+                normalize_utc(last_observed_at).isoformat()
+                if last_observed_at is not None
+                else None
+            ),
+        }
 
     def ledger(self) -> dict[str, object]:
         now_local = datetime.now().astimezone()

@@ -2,6 +2,17 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.13.10 - 2026-08-31
+
+- Added color-coded export-rate, purchase-rate, and visually emphasized
+  simple-average values for the gateway's whole-system lifetime generation.
+- Clearly labels all three as hypothetical comparisons rather than recorded
+  earnings or savings, and shows the calculation behind each value.
+- Preserves explicit unavailable states when the gateway lifetime counter or
+  either utility rate has not been provided.
+- Corrected the History-page observed collection so it counts every retained
+  one-minute bucket instead of being capped by the 24-hour chart payload.
+
 ## 0.13.9 - 2026-08-24
 
 - Added conservative battery detection and storage telemetry for charge level,

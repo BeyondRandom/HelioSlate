@@ -69,6 +69,25 @@ async def test_live_energy_uses_only_observed_sample_interval(tmp_path: Path) ->
     assert day["grid_export_kwh"] == pytest.approx(0.005)
 
 
+async def test_collection_summary_counts_all_stored_minutes(tmp_path: Path) -> None:
+    store = HistoryStore(tmp_path / "history.db")
+    snapshot = await FixtureAdapter("192.168.1.100").snapshot()
+    snapshot.connection.mode = "live"
+    snapshot.connection.state = "live"
+    start = datetime.now(UTC).replace(second=5, microsecond=0) - timedelta(days=3)
+
+    for offset in (0, 1, 2, 3_000):
+        snapshot.generated_at = start + timedelta(minutes=offset)
+        store.record(snapshot)
+
+    summary = store.collection_summary()
+    assert summary["sample_minutes"] == 4
+    assert summary["first_observed_at"] == start.replace(second=0).isoformat()
+    assert summary["last_observed_at"] == (
+        start + timedelta(minutes=3_000)
+    ).replace(second=0).isoformat()
+
+
 async def test_panel_inventory_persists_and_series_compares_aligned_median(
     tmp_path: Path,
 ) -> None:

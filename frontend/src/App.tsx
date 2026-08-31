@@ -8,7 +8,7 @@ import { MiniChart } from "./components/MiniChart";
 import { PowerFlow } from "./components/PowerFlow";
 import { SetupDialog } from "./components/SetupDialog";
 import { WeatherCard } from "./components/WeatherCard";
-import type { Device, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, RemoteSession, Snapshot, TariffSettings, WeatherResponse } from "./types";
+import type { Device, HistoryCollectionSummary, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, RemoteSession, Snapshot, TariffSettings, WeatherResponse } from "./types";
 
 type Page = "overview" | "history" | "grid" | "panels" | "household" | "system";
 type EmailDraft = { to: string; subject: string; body: string; mailtoUrl: string };
@@ -100,6 +100,7 @@ function timeAgo(value: string | null): string {
 export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [history, setHistory] = useState<HistorySample[]>([]);
+  const [historySummary, setHistorySummary] = useState<HistoryCollectionSummary | null>(null);
   const [ledger, setLedger] = useState<HistoryLedger | null>(null);
   const [tariff, setTariff] = useState<TariffSettings>({
     export_credit_per_kwh: null,
@@ -181,6 +182,7 @@ export default function App() {
     if (!remoteSession || remoteSession.status !== "approved") return;
     const refreshHistory = () => {
       api.history().then(setHistory).catch(() => undefined);
+      api.historySummary().then(setHistorySummary).catch(() => undefined);
       api.ledger().then(setLedger).catch(() => undefined);
       api.panelHistory().then(setPanelHistory).catch(() => undefined);
     };
@@ -369,7 +371,7 @@ export default function App() {
             }}
           />
         )}
-        {page === "history" && <History history={history} />}
+        {page === "history" && <History history={history} collection={historySummary} />}
         {page === "grid" && (
           <GridExchange
             snapshot={snapshot}
@@ -670,7 +672,7 @@ function EnergyBreakdown({ values, rangeLabel }: { values: EnergyBreakdownValues
   );
 }
 
-function History({ history }: { history: HistorySample[] }) {
+function History({ history, collection }: { history: HistorySample[]; collection: HistoryCollectionSummary | null }) {
   const [range, setRange] = useState<HistoryRange>("day");
   const [series, setSeries] = useState<HistorySeries | null>(null);
   const [loading, setLoading] = useState(true);
@@ -752,13 +754,13 @@ function History({ history }: { history: HistorySample[] }) {
         <span className="collection-summary-icon"><HistoryIcon /></span>
         <div className="collection-summary-copy">
           <p className="eyebrow">Observed collection</p>
-          <h2>{history.length ? collectionDuration(history.length) : "History begins with live collection"}</h2>
+          <h2>{collection?.sample_minutes ? collectionDuration(collection.sample_minutes) : "History begins with live collection"}</h2>
           <p>One-minute aggregates only. Missing time remains a real gap.</p>
         </div>
-        {history.length > 0 && (
+        {(collection?.sample_minutes ?? 0) > 0 && (
           <div className="collection-summary-exact">
             <small>Exact records</small>
-            <strong>{history.length.toLocaleString()}</strong>
+            <strong>{collection!.sample_minutes.toLocaleString()}</strong>
             <span>minute buckets</span>
           </div>
         )}
@@ -805,6 +807,19 @@ function GridExchange({
     : null;
   const dayExportCredit = exportRate != null && day?.grid_export_kwh != null
     ? day.grid_export_kwh * exportRate
+    : null;
+  const lifetimeGenerationKwh = snapshot.energy.solar_kwh;
+  const lifetimeExportValue = exportRate != null && lifetimeGenerationKwh != null
+    ? lifetimeGenerationKwh * exportRate
+    : null;
+  const lifetimeRetailValue = importRate != null && lifetimeGenerationKwh != null
+    ? lifetimeGenerationKwh * importRate
+    : null;
+  const midpointRate = exportRate != null && importRate != null
+    ? (exportRate + importRate) / 2
+    : null;
+  const lifetimeMidpointValue = midpointRate != null && lifetimeGenerationKwh != null
+    ? lifetimeGenerationKwh * midpointRate
     : null;
   const monthImportCost = importRate != null && month?.grid_import_kwh != null
     ? month.grid_import_kwh * importRate
@@ -880,6 +895,44 @@ function GridExchange({
           <h2>{exportRate == null && importRate == null ? "Add your import price and export credit" : "Energy cost and credit"}</h2>
           <p>These flat-rate estimates use only energy HelioSlate observed. Rolling windows preserve real gaps; the 30-day pace normalizes partial recorded coverage to thirty full days.</p>
         </div>
+        <section className="lifetime-value-section" aria-label="Lifetime generation value scenarios">
+          <div className="lifetime-value-heading">
+            <div>
+              <small>Lifetime generation value</small>
+              <strong>{energy(lifetimeGenerationKwh)}</strong>
+            </div>
+            <p>Three hypothetical values for the same lifetime production. These are comparisons, not recorded revenue or savings.</p>
+          </div>
+          <div className="lifetime-value-grid">
+            <article className="lifetime-value-scenario export-rate">
+              <small>If every kWh were sold</small>
+              <strong>{currency(lifetimeExportValue)}</strong>
+              <span>{lifetimeGenerationKwh == null
+                ? "Lifetime production has not been reported"
+                : exportRate == null
+                  ? "Add an export-credit rate below"
+                  : `${energy(lifetimeGenerationKwh)} × ${exportRate.toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 3, maximumFractionDigits: 3 })} per kWh`}</span>
+            </article>
+            <article className="lifetime-value-scenario retail-rate">
+              <small>At the electricity purchase price</small>
+              <strong>{currency(lifetimeRetailValue)}</strong>
+              <span>{lifetimeGenerationKwh == null
+                ? "Lifetime production has not been reported"
+                : importRate == null
+                  ? "Add an import price below"
+                  : `${energy(lifetimeGenerationKwh)} × ${importRate.toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 3, maximumFractionDigits: 3 })} per kWh`}</span>
+            </article>
+            <article className="lifetime-value-scenario midpoint-rate">
+              <small>Simple average estimate</small>
+              <strong>{currency(lifetimeMidpointValue)}</strong>
+              <span>{lifetimeGenerationKwh == null
+                ? "Lifetime production has not been reported"
+                : midpointRate == null
+                  ? "Add both rates to calculate the average"
+                  : `${energy(lifetimeGenerationKwh)} × ${midpointRate.toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 3, maximumFractionDigits: 3 })} average per kWh`}</span>
+            </article>
+          </div>
+        </section>
         <div className="credit-estimate-grid">
           <article className="cost"><small>Past 24h · import cost</small><strong>{currency(dayImportCost)}</strong><span>{energy(day?.grid_import_kwh ?? null)} imported</span></article>
           <article><small>Past 24h · export credit</small><strong>{currency(dayExportCredit)}</strong><span>{energy(day?.grid_export_kwh ?? null)} exported</span></article>

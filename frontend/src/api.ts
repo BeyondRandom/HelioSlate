@@ -1,4 +1,4 @@
-import type { HistoryLedger, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, OnboardingFunnelStatus, PanelHistory, PanelPerformanceSeries, RemoteAccessStatus, RemoteSession, SetupStatus, Snapshot, TariffSettings, WeatherLocationSearchResult, WeatherResponse } from "./types";
+import type { HistoryCollectionSummary, HistoryLedger, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, OnboardingFunnelStatus, PanelHistory, PanelPerformanceSeries, RemoteAccessStatus, RemoteSession, SetupStatus, Snapshot, TariffSettings, WeatherLocationSearchResult, WeatherResponse } from "./types";
 
 let dashboardRegistration: { id: string; label: string } | null = null;
 
@@ -104,6 +104,7 @@ export const api = {
   snapshot: () => request<Snapshot>("/api/v1/snapshot"),
   refresh: () => request<Snapshot>("/api/v1/refresh", { method: "POST" }),
   history: () => request<HistorySample[]>("/api/v1/history?hours=24"),
+  historySummary: () => request<HistoryCollectionSummary>("/api/v1/history/summary"),
   historySeries: (period: HistoryRange) =>
     request<HistorySeries>(`/api/v1/history/series?period=${period}`),
   panelHistory: () => request<PanelHistory>("/api/v1/panels?hours=24"),

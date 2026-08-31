@@ -439,6 +439,24 @@ def test_history_series_supports_documented_ranges(tmp_path: Path) -> None:
         assert invalid.status_code == 422
 
 
+def test_history_summary_reports_complete_collection(tmp_path: Path) -> None:
+    app = create_app(
+        config_store=ConfigStore(tmp_path / "config.json"),
+        data_dir=tmp_path,
+        static_dir=tmp_path / "missing-static",
+        run_collector=False,
+    )
+    with TestClient(app) as client:
+        response = client.get("/api/v1/history/summary")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "sample_minutes": 0,
+        "first_observed_at": None,
+        "last_observed_at": None,
+    }
+
+
 def test_history_csv_export_is_downloadable(tmp_path: Path) -> None:
     app = create_app(
         config_store=ConfigStore(tmp_path / "config.json"),

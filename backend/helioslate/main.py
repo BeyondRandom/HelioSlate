@@ -187,6 +187,7 @@ def create_app(
         "/api/v1/snapshot",
         "/api/v1/events",
         "/api/v1/history",
+        "/api/v1/history/summary",
         "/api/v1/history/export.csv",
         "/api/v1/history/ledger",
         "/api/v1/history/series",
@@ -326,6 +327,7 @@ def create_app(
                 "/api/v1/snapshot",
                 "/api/v1/events",
                 "/api/v1/history",
+                "/api/v1/history/summary",
                 "/api/v1/history/export.csv",
                 "/api/v1/history/ledger",
                 "/api/v1/history/series",
@@ -638,6 +640,12 @@ def create_app(
         if store.load().node_mode == "client":
             return await remote_client().request_json(f"/api/v1/history?hours={hours}")
         return await asyncio.to_thread(history.recent, hours)
+
+    @app.get("/api/v1/history/summary")
+    async def history_summary() -> Any:
+        return await local_or_remote(
+            "/api/v1/history/summary", history.collection_summary
+        )
 
     @app.get("/api/v1/history/ledger")
     async def history_ledger() -> Any:

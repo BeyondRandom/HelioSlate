@@ -313,6 +313,12 @@ export interface HistoryLedger {
   periods: Record<"day" | "week" | "month" | "year", HistoryPeriod>;
 }
 
+export interface HistoryCollectionSummary {
+  sample_minutes: number;
+  first_observed_at: string | null;
+  last_observed_at: string | null;
+}
+
 export type HistoryRange = "day" | "week" | "month" | "year";
 
 export interface HistorySeriesPoint {

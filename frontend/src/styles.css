@@ -976,6 +976,24 @@ h2 { margin-bottom: 0; font-size: 18px; font-weight: 620; letter-spacing: -0.025
 .tariff-card label > span { display: flex; align-items: center; min-height: 42px; border: 1px solid var(--panel-border); border-radius: 11px; background: rgba(0, 0, 0, 0.16); overflow: hidden; }
 .tariff-card label b { padding-left: 13px; color: var(--text-tertiary); }
 .tariff-card input { width: 100%; min-width: 0; padding: 10px 12px 10px 5px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; }
+.lifetime-value-section { display: grid; gap: 12px; padding: 18px; border: 1px solid rgba(244, 201, 93, .18); border-radius: 16px; background: linear-gradient(120deg, rgba(244, 201, 93, .055), rgba(108, 205, 224, .025)); }
+.lifetime-value-heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding: 0 2px 3px; }
+.lifetime-value-heading > div { display: grid; gap: 3px; }
+.lifetime-value-heading small { color: var(--solar); font-size: 8px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.lifetime-value-heading strong { color: var(--text-primary); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.lifetime-value-heading p { max-width: 560px; text-align: right; }
+.lifetime-value-grid { display: grid; grid-template-columns: 1fr 1fr 1.18fr; gap: 10px; align-items: stretch; }
+.lifetime-value-scenario { display: grid; align-content: center; gap: 7px; min-width: 0; padding: 17px; border: 1px solid; border-radius: 14px; }
+.lifetime-value-scenario small { font-size: 8px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
+.lifetime-value-scenario strong { font-size: clamp(25px, 2.7vw, 35px); font-weight: 630; font-variant-numeric: tabular-nums; line-height: 1; }
+.lifetime-value-scenario span { color: var(--text-tertiary); font-size: 9px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.45; }
+.lifetime-value-scenario.export-rate { border-color: rgba(98, 214, 165, .22); background: rgba(98, 214, 165, .055); }
+.lifetime-value-scenario.export-rate small, .lifetime-value-scenario.export-rate strong { color: var(--healthy); }
+.lifetime-value-scenario.retail-rate { border-color: rgba(255, 102, 122, .21); background: rgba(255, 102, 122, .045); }
+.lifetime-value-scenario.retail-rate small, .lifetime-value-scenario.retail-rate strong { color: var(--import); }
+.lifetime-value-scenario.midpoint-rate { border-color: rgba(244, 201, 93, .32); background: linear-gradient(145deg, rgba(244, 201, 93, .115), rgba(244, 201, 93, .045)); box-shadow: inset 0 1px rgba(255,255,255,.025), 0 10px 28px rgba(244, 201, 93, .045); }
+.lifetime-value-scenario.midpoint-rate small, .lifetime-value-scenario.midpoint-rate strong { color: var(--solar); }
+.lifetime-value-scenario.midpoint-rate strong { font-size: clamp(30px, 3.3vw, 43px); font-weight: 660; }
 .credit-estimate-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .credit-estimate-grid article { display: grid; gap: 5px; padding: 15px; border: 1px solid rgba(98, 214, 165, .12); border-radius: 14px; background: rgba(98, 214, 165, .035); }
 .credit-estimate-grid article.projection { border-color: rgba(244, 201, 93, .13); background: rgba(244, 201, 93, .035); }
@@ -1661,7 +1679,9 @@ h2 { margin-bottom: 0; font-size: 18px; font-weight: 620; letter-spacing: -0.025
   .period-tabs button { flex: 1 0 auto; }
   .setup-choice-grid { grid-template-columns: 1fr; }
   .network-card { grid-template-columns: 1fr; }
-  .credit-estimate-grid, .tariff-settings-row { grid-template-columns: 1fr; }
+  .lifetime-value-heading { display: grid; gap: 8px; }
+  .lifetime-value-heading p { text-align: left; }
+  .lifetime-value-grid, .credit-estimate-grid, .tariff-settings-row { grid-template-columns: 1fr; }
   .save-action-button { width: 100%; }
   .save-feedback { grid-column: 1; }
   .panel-grid { grid-template-columns: 1fr; }
