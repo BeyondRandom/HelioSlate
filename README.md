@@ -5,9 +5,11 @@ homeowner-owned SunPower/SunStrong PVS6. It collects authenticated telemetry
 from the gateway on the home LAN, preserves real gaps instead of inventing
 data, and keeps credentials and history on the Windows host computer.
 
-![HelioSlate overview showing sanitized real household telemetry](docs/images/helioslate-overview.png)
+![Desktop overview with solar production, home use, grid flow and the past 24 hours](docs/images/v0.14.0-overview.jpg)
 
-_Sanitized real-system capture; household and device identifiers have been removed._
+[Download HelioSlate for Windows](https://github.com/BeyondRandom/HelioSlate/releases/latest) · [Release notes](docs/releases/0.14.0.md)
+
+_The dashboard screenshots in this guide use simulated readings, including a virtual battery._
 
 > [!IMPORTANT]
 > HelioSlate is an independent open-source project. It is not affiliated with,
@@ -15,32 +17,11 @@ _Sanitized real-system capture; household and device identifiers have been remov
 
 ## What it provides
 
-### Dashboard captures (v0.13.8)
-
-HelioSlate’s optional weather tile adds context without becoming a dependency:
-cached and unavailable states are explicit. **Array Performance** compares each
-panel + microinverter AC-output channel against the household median during
-matching recorded daylight intervals, so shared weather and sun-angle changes
-are not misread as a single-channel fault.
-
-#### Live energy routing
-
-![Live energy flow and source-aware routing](docs/images/v0.13.8-overview.png)
-
-#### Weather context
-
-![Weather-aware overview](docs/images/v0.13.8-weather.png)
-
-#### Source and destination history
-
-![Source and destination history](docs/images/v0.13.8-history.png)
-
-#### Normalized array performance
-
-![Normalized array performance](docs/images/v0.13.8-array-performance.png)
-
-_All public captures are cropped and redacted; they do not include household
-names, gateway addresses, email addresses, serials, access tokens, or live URLs._
+Version 0.14.0 puts live power flow and a breakdown of the past 24 hours
+together on the Overview page. Follow the lines to see where solar power
+goes, or pause the animation while the readings keep updating. On a phone,
+use the bottom navigation to switch pages and touch a chart to inspect a
+reading. Charts also support keyboard controls.
 
 - Live solar production, household consumption, import, and export flow.
 - Rolling day, week, month, and year history based only on observed intervals.
@@ -57,7 +38,7 @@ names, gateway addresses, email addresses, serials, access tokens, or live URLs.
 - A self-hosted invitation helper published through an optional Tailscale
   Funnel; the public helper contains instructions but no solar telemetry.
 
-![HelioSlate rolling seven-day history using sanitized real household telemetry](docs/images/helioslate-history.png)
+![History with energy totals and a time series of recorded readings](docs/images/v0.14.0-history.jpg)
 
 ### History CSV exports
 
@@ -143,10 +124,7 @@ power, stored energy, estimated backup time, and the gateway-reported operating
 state. Systems without storage receive an explicit no-battery state instead of
 zero-filled gateway placeholders being presented as hardware.
 
-![HelioSlate System Vitals with a virtual battery test environment](docs/images/v0.13.9-virtual-battery.jpg)
-
-_Sanitized virtual-battery test environment; every value in this capture is
-illustrative and does not represent a real household or battery installation._
+![Panels page showing lifetime production, microinverter temperatures and a simulated battery](docs/images/v0.14.0-panels.jpg)
 
 ## History semantics
 
@@ -170,11 +148,9 @@ buckets in Day view, daily yield points in Week and Month views, and weekly
 yield points in Year view. Near-zero dawn/dusk medians and under-observed
 buckets are excluded instead of being allowed to create unstable ratios.
 
-![HelioSlate live panel analytics using sanitized real microinverter telemetry](docs/images/helioslate-panels.png)
+### On a phone
 
-The same panel cards adapt to a compact, touch-friendly mobile layout:
-
-<img src="docs/images/helioslate-mobile.png" alt="HelioSlate panel analytics on a simulated mobile dashboard" width="390">
+<img src="docs/images/v0.14.0-mobile-overview.jpg" alt="Mobile Overview showing energy flow, the daily summary and bottom navigation" width="390">
 
 ## Utility estimates
 
@@ -184,7 +160,12 @@ then shows recorded value and a coverage-normalized 30-day pace. These figures
 are estimates, not utility bills, and do not model time-of-use schedules, fixed
 charges, netting rules, or annual true-up adjustments.
 
-![HelioSlate grid value estimates using sanitized real household telemetry](docs/images/helioslate-grid.png)
+The lifetime comparison values all reported generation at the saved export
+rate, the import rate and the simple average of the two rates. It shows how
+the rates affect the estimate. Actual earnings depend on how much energy
+went to the grid and the rates in effect at the time.
+
+![Grid page showing rates and lifetime energy value estimates](docs/images/v0.14.0-grid.jpg)
 
 ## Optional household access
 

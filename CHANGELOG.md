@@ -2,6 +2,18 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.14.0 - 2026-12-26
+
+- Redesigned all six dashboard pages, setup, install help and the private
+  invitation screens for desktop and mobile.
+- Added an illustrated view of solar production and grid flow, with a
+  24-hour energy breakdown alongside it on larger screens.
+- Added touch and keyboard controls for inspecting charts, a pause button
+  for animations and support for the device's reduced-motion preference.
+- Updated battery, panel health, grid value and connection displays.
+- Removed build computer names and local profile paths from packaged Python
+  files and added a privacy check before creating Windows downloads.
+
 ## 0.13.10 - 2026-08-31
 
 - Added color-coded export-rate, purchase-rate, and visually emphasized

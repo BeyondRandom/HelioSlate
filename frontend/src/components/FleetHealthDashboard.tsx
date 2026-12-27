@@ -1,3 +1,4 @@
+import { chartControls } from "../chartControls";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { HistoryRange, PanelPerformanceSeries } from "../types";
@@ -279,7 +280,7 @@ export function FleetHealthDashboard({ showDevices = false }: Props) {
     : { month: "short", day: "numeric", year: range === "year" ? "numeric" : undefined });
   const evidenceRangeLabel = model?.firstObservedMs != null && model.lastObservedMs != null
     ? `${evidenceFormatter.format(new Date(model.firstObservedMs))} – ${evidenceFormatter.format(new Date(model.lastObservedMs))}`
-    : "No comparable daylight evidence";
+    : "No matching daylight readings";
 
   return <>
     <section className="fleet-health glass-card">
@@ -287,41 +288,41 @@ export function FleetHealthDashboard({ showDevices = false }: Props) {
         <div>
           <p className="eyebrow">Household fleet reference</p>
           <h2>{title}</h2>
-          <p>The gold trend is the median normalized output across all comparable panel + microinverter channels. Every channel is evaluated at the same observed daylight moments, keeping shared weather and sun-angle changes common to the fleet reference.</p>
+          <p>The gold line compares panel output during the same daylight intervals. The median across comparable panels is 100%.</p>
         </div>
         <div className="period-tabs" role="group" aria-label={`${title} period`}>
-          {ranges.map((item) => <button key={item} className={range === item ? "active" : ""} onClick={() => selectRange(item)}>{labels[item]}</button>)}
+          {ranges.map((item) => <button key={item} aria-pressed={range === item} className={range === item ? "active" : ""} onClick={() => selectRange(item)}>{labels[item]}</button>)}
         </div>
       </div>
       <div className="health-summary-strip">
         <div className="health-metric-card solar-metric">
           <div className="health-metric-top"><span>Fleet balance</span><i /></div>
           <strong>{model?.medianYield == null ? "—" : `${model.medianYield.toFixed(1)}%`}</strong>
-          <small>100% = comparable-channel median</small>
+          <small>Relative to the panel median</small>
           <div className="health-meter"><i style={{ width: `${Math.min(100, Math.max(0, (model?.medianYield ?? 0) / 110 * 100))}%` }} /></div>
         </div>
         <div className="health-metric-card continuity-metric">
-          <div className="health-metric-top"><span>Evidence continuity</span><i /></div>
+          <div className="health-metric-top"><span>Reporting</span><i /></div>
           <strong>{model?.medianReporting == null ? "—" : `${model.medianReporting.toFixed(0)}%`}</strong>
-          <small>Channels present at matching intervals</small>
+          <small>Channels reporting together</small>
           <div className="health-meter"><i style={{ width: `${model?.medianReporting ?? 0}%` }} /></div>
         </div>
         <div className="health-metric-card comparison-metric">
           <div className="health-metric-top"><span>Recent vs earlier</span><i /></div>
           <strong>{model?.healthIndex == null ? "—" : `${model.healthIndex.toFixed(1)}%`}</strong>
-          <small>{model?.supportsBaseline ? "Recent reference compared with earlier evidence" : "Available in the 30- and 365-day views"}</small>
+          <small>{model?.supportsBaseline ? "100% means no change" : "Available in the 30- and 365-day views"}</small>
           <div className="health-meter"><i style={{ width: `${model?.healthIndex == null ? 0 : Math.min(100, Math.max(0, model.healthIndex))}%` }} /></div>
         </div>
         <div className={`health-metric-card trend-metric${model?.healthIndex != null && model.healthIndex < 90 ? " low" : ""}`}>
-          <div className="health-metric-top"><span>Trend readout</span><i /></div>
+          <div className="health-metric-top"><span>Trend</span><i /></div>
           <strong>{healthLabel}</strong>
           <small>{healthDetail}</small>
         </div>
       </div>
       <div className="fleet-timeline-context">
-        <span><i />True rolling {labels[range]} window</span>
+        <span><i />Past {labels[range]}</span>
         <strong>{evidenceRangeLabel}</strong>
-        <small>{model ? `${model.observedWindowPercent.toFixed(0)}% comparable evidence. Empty time remains empty.` : "Waiting for comparable daylight evidence."}</small>
+        <small>{model ? `${model.observedWindowPercent.toFixed(0)}% of the period has matching readings.` : "Waiting for daylight readings."}</small>
       </div>
       <div className={`history-inspection-rail${active ? " active" : ""}`} role="status">
         {active ? <>
@@ -332,9 +333,13 @@ export function FleetHealthDashboard({ showDevices = false }: Props) {
           <span className="solar"><i />Normalized yield <strong>{active.yieldPercent == null ? "Not comparable" : `${active.yieldPercent.toFixed(1)}%`}</strong></span>
           <span className="home"><i />Reporting <strong>{active.reportingPercent == null ? "Not observed" : `${active.reportingPercent.toFixed(0)}%`}</strong></span>
           <small>{active.comparable} comparable devices</small>
-        </> : <small>Hover over the trend to inspect observed fleet evidence.</small>}
+        </> : model?.points.length ? <small>Tap or hover to inspect readings.</small> : null}
       </div>
-      <div className="fleet-health-plot" onMouseMove={(event) => selectNearest(event.clientX, event.currentTarget)} onMouseLeave={() => setActiveIndex(null)}>
+      <div
+        className="fleet-health-plot"
+        aria-label="Array health. Use arrow keys to inspect readings."
+        {...chartControls(model?.points.length ?? 0, selectNearest, setActiveIndex)}
+      >
         <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={`${title} over ${labels[range]}`}>
           {model && model.firstObservedMs != null && model.lastObservedMs != null && (() => {
             const denominator = Math.max(1, model.endMs - model.startMs);
@@ -352,10 +357,10 @@ export function FleetHealthDashboard({ showDevices = false }: Props) {
             return <><line x1={x} x2={x} y1="0" y2={height} className="history-hover-crosshair" /><circle cx={x} cy={model.y(active.yieldPercent)} r="4" className="history-hover-dot solar" /></>;
           })()}
         </svg>
-        {loading && !series && <div className="chart-empty">Loading observed health evidence…</div>}
+        {loading && !series && <div className="chart-empty">Loading panel readings…</div>}
         {!loading && !model?.points.length && <div className="chart-empty">No comparable observations in this range</div>}
       </div>
-      <p className="panel-history-footnote">100% is the household median across comparable channels. This can flag a channel that diverges from the fleet, but cannot identify the physical cause. Recent-versus-earlier is deterministic—not AI—and activates after 14 qualifying daily buckets (30 days) or weekly buckets (365 days). Empty periods are never treated as zero.</p>
+      <p className="panel-history-footnote">The trend needs 14 days of comparable readings in the 30-day view or 14 weeks in the yearly view. Gaps mean no readings were available. Output alone cannot identify the cause of a change.</p>
     </section>
       {showDevices && <PanelPerformanceHistory range={range} series={series} loading={loading} refreshing={refreshing} />}
   </>;

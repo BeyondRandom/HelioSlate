@@ -1,3 +1,5 @@
+import { power } from "../readings";
+import { chartControls } from "../chartControls";
 import { useMemo, useState } from "react";
 import type { HistorySample } from "../types";
 
@@ -122,9 +124,7 @@ export function MiniChart({ history }: Props) {
     });
     setActivePointIndex(nearest);
   };
-  const livePower = (value: number | null) => value == null
-    ? "Not recorded"
-    : value >= 1000 ? `${(value / 1000).toFixed(2)} kW` : `${Math.round(value)} W`;
+  const livePower = (value: number | null) => value == null ? "Not recorded" : power(value);
 
   return (
     <section className="chart-card glass-card">
@@ -145,21 +145,12 @@ export function MiniChart({ history }: Props) {
           <span className="solar"><i />Generated <strong>{livePower(active.solar_w)}</strong></span>
           <span className="home"><i />Used <strong>{livePower(active.home_w)}</strong></span>
           <span className="export"><i />Exported <strong>{livePower(active.grid_export_w)}</strong></span>
-        </> : <small>Hover over the plot to inspect live power without covering the graph.</small>}
+        </> : model.samples.length > 0 ? <small>Tap or hover to inspect readings.</small> : null}
       </div>
       <div
         className="chart-wrap interactive-history-chart"
-        tabIndex={0}
-        onMouseMove={(event) => selectNearestPoint(event.clientX, event.currentTarget)}
-        onMouseLeave={() => setActivePointIndex(null)}
-        onFocus={() => setActivePointIndex((current) => current ?? Math.max(0, model.samples.length - 1))}
-        onBlur={() => setActivePointIndex(null)}
-        onKeyDown={(event) => {
-          if (!model.samples.length || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-          event.preventDefault();
-          const direction = event.key === "ArrowLeft" ? -1 : 1;
-          setActivePointIndex((current) => Math.max(0, Math.min(model.samples.length - 1, (current ?? model.samples.length - 1) + direction)));
-        }}
+        aria-label="Power today. Use arrow keys to inspect readings."
+        {...chartControls(model.samples.length, selectNearestPoint, setActivePointIndex)}
       >
         <svg viewBox={`${viewBoxLeft} -8 ${viewBoxWidth} ${height + 30}`} preserveAspectRatio="none" role="img" aria-label="Collected power history from midnight through the current time; missing intervals are shown as gaps">
           <defs>
@@ -197,7 +188,7 @@ export function MiniChart({ history }: Props) {
       <div className="chart-axis">
         {model.ticks.map((tick) => <span key={tick}>{timeLabel(tick)}</span>)}
       </div>
-      <div className="chart-scale">Peak scale {(model.maximum / 1000).toFixed(0)} kW · gaps are uncollected time</div>
+      {model.samples.length > 0 && <div className="chart-scale">Peak scale {(model.maximum / 1000).toFixed(0)} kW · gaps are uncollected time</div>}
     </section>
   );
 }

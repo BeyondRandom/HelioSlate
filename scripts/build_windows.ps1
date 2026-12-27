@@ -1,6 +1,8 @@
+param([string]$Python)
+
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+if (-not $Python) { $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe" }
 
 Push-Location $ProjectRoot
 try {
@@ -28,8 +30,17 @@ try {
     & $Python "scripts\freeze_windows.py" build_exe
     if ($LASTEXITCODE -ne 0) { throw "Application packaging failed with exit code $LASTEXITCODE" }
 
+    $RuntimeCheck = Start-Process -FilePath (Join-Path $FrozenApp "HelioSlate.exe") -ArgumentList "--check-runtime" -WorkingDirectory $FrozenApp -WindowStyle Hidden -Wait -PassThru
+    if ($RuntimeCheck.ExitCode -ne 0) { throw "The packaged TLS runtime failed its startup check. Rebuild with a compatible Windows Python installation." }
+
     Copy-Item LICENSE "dist\HelioSlate\LICENSE.txt" -Force
     Copy-Item README.md "dist\HelioSlate\README.md" -Force
+
+    # Discard unused greenlet linker inputs that can contain upstream source paths.
+    Get-ChildItem -LiteralPath (Join-Path $FrozenApp "lib\greenlet\platform") -Filter "*.obj" -File -ErrorAction SilentlyContinue |
+        Remove-Item -Force
+    & $Python scripts\check_package_privacy.py
+    if ($LASTEXITCODE -ne 0) { throw "Package privacy check failed with exit code $LASTEXITCODE" }
 
     $PortableZip = Join-Path $ProjectRoot "dist\HelioSlate-Portable-$Version.zip"
     Compress-Archive -Path "dist\HelioSlate\*" -DestinationPath $PortableZip

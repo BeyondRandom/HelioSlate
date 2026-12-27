@@ -1,0 +1,367 @@
+/* Dashboard shell */
+body { font-variant-numeric: tabular-nums; }
+::selection { color: #101a29; background: var(--solar); }
+.brand { font-size: 19px; padding: 0 6px 28px; }
+.brand small, .brand-version { font-size: .625rem; }
+.brand small { display: flex; gap: 6px; align-items: baseline; letter-spacing: .055em; white-space: nowrap; }
+.brand-version { margin: 0; }
+.brand-mark { flex-shrink: 0; }
+.brand-mark { background: linear-gradient(135deg, #ffe3a1, #ffc351); }
+.site-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 17px 10px;
+  margin-bottom: 18px;
+  border-block: 1px solid var(--panel-border);
+  color: var(--text-secondary);
+  font-size: var(--copy);
+  font-weight: 600;
+}
+.site-name svg { color: var(--home); flex: none; width: 18px; }
+.site-name span { overflow-wrap: anywhere; }
+.sidebar nav { gap: 4px; }
+.sidebar nav button { border-radius: 11px; font-size: .875rem; font-weight: 530; }
+.sidebar nav button.active {
+  color: var(--solar);
+  background: linear-gradient(90deg, #ffca611e, #ffc35f09);
+  box-shadow: inset 3px 0 var(--solar);
+}
+.sidebar nav .install-nav-button { margin-top: 24px; border-color: var(--panel-border); color: var(--text-secondary); background: transparent; }
+.sidebar-foot { padding-top: 24px; }
+.gateway-chip { border: 0; background: transparent; padding: 16px 10px; border-top: 1px solid var(--panel-border); border-radius: 0; }
+.gateway-chip small { margin-top: 3px; overflow-wrap: anywhere; }
+.sidebar-foot .text-button { color: var(--solar); margin: 0; }
+.topbar { margin-bottom: 22px; align-items: center; gap: 12px; }
+.topbar > div:first-child { min-width: 0; }
+.topbar .eyebrow { letter-spacing: .1em; font-size: var(--caption); }
+.topbar-actions { flex-wrap: wrap; justify-content: flex-end; }
+.topbar-actions .node-role-pill { order: 2; }
+.topbar-actions .icon-button { order: 3; }
+.motion-toggle { border-radius: 50%; width: 35px; height: 35px; }
+.motion-paused *, .motion-paused *::after, .motion-paused *::before { animation: none !important; transition: none !important; }
+.motion-paused .motion-toggle { color: var(--solar); border-color: #ffc46250; }
+.mobile-install, .page-household-name, .updated .status-dot { display: none; }
+.updated { font-size: var(--detail); }
+.node-role-pill { background: #182533; border-color: var(--panel-border); font-weight: 580; letter-spacing: 0; }
+.setup-banner, .remote-context-banner { max-width: 1440px; margin-inline: auto; font-size: var(--copy); line-height: 1.5; gap: 12px; overflow-wrap: anywhere; }
+.eyebrow, .tariff-copy .eyebrow, .ledger-hero .eyebrow, .panel-summary .eyebrow, .network-card .eyebrow {
+  color: var(--text-tertiary);
+  font-size: var(--caption);
+  letter-spacing: .12em;
+  margin: 0 0 5px;
+}
+h2 { font-size: 21px; font-weight: 620; line-height: 1.25; text-wrap: balance; }
+.section-page, .overview-grid { gap: 18px; }
+.section-page > *, .overview-grid > * { min-width: 0; }
+.section-page:not(.household-layout, .system-layout) { grid-template-columns: minmax(0, 1fr); }
+
+/* Live overview */
+.flow-card {
+  display: flex;
+  flex-direction: column;
+  padding: 23px 25px 18px;
+  min-height: 0;
+  background: radial-gradient(ellipse at 55% 18%, #21394d, transparent 75%), #131f2e;
+}
+.flow-card .card-heading { align-items: center; }
+.status-pill.live { color: var(--healthy); border-color: #63dba838; background: #0e282873; }
+.status-pill.demo { color: var(--solar); }
+.status-dot.demo, .status-pill.demo .status-dot { background: var(--solar); box-shadow: 0 0 0 4px #ffcb6017; }
+.energy-scene { display: block; width: 100%; max-height: 262px; margin: auto; overflow: visible; pointer-events: none; }
+.current-pulse { filter: drop-shadow(0 0 4px currentColor); }
+.flow-values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 20px; text-align: center; }
+.flow-values > div + div { border-left: 1px solid var(--panel-border); }
+.flow-values span { display: block; font-size: var(--copy); color: var(--text-secondary); font-weight: 550; }
+.flow-values strong { display: block; font-size: clamp(22px, 2.3vw, 36px); letter-spacing: -.045em; font-weight: 620; margin-top: 3px; }
+.direct-use { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--panel-border); padding-top: 14px; color: var(--text-secondary); font-size: var(--copy); }
+.direct-use strong { color: var(--solar); font-size: 15px; }
+.today-card { display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
+.today-card .card-heading svg { color: var(--text-tertiary); }
+.today-metrics { margin: 0; gap: 18px 12px; }
+.today-metrics > span { padding: 0 0 0 12px; border-radius: 0; background: transparent; }
+.today-metrics i { inset: 3px auto 3px 0; width: 3px; height: auto; border-radius: 4px; }
+.today-metrics strong { font-size: clamp(17px, 1.5vw, 23px); letter-spacing: -.035em; }
+.overview-ledger-equations { border-top: 1px solid var(--panel-border); padding-top: 16px; }
+.overview-ledger-equations strong { font-size: var(--detail); font-weight: 550; }
+.overview-grid > .chart-card { grid-column: 1 / -1; }
+.weather-card { background: linear-gradient(120deg, #172939, var(--panel) 70%); }
+.weather-card:not(.weather-setup, .weather-unavailable) { grid-template-columns: minmax(126px, .55fr) minmax(270px, 1.15fr) minmax(310px, 1.45fr); gap: 22px; }
+.weather-now { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.weather-temperature { margin: 0; font-size: 42px; }
+.weather-now h2 { font-size: 22px; }
+.weather-now > p, .weather-facts { grid-column: 1 / -1; }
+.weather-solar-outlook { margin: 12px 0; }
+.weather-facts > span { padding: 6px 0; border: none; background: none; gap: 3px; }
+.weather-facts { gap: 2px 16px; }
+.weather-facts .weather-sunlight { border-top: 1px solid var(--panel-border); border-radius: 0; padding-top: 9px; }
+.weather-forecast article { background: #0d17255e; }
+.weather-setup-copy > .primary-button { width: auto; font-size: var(--copy); }
+.overview-share-link { min-width: min(350px, 50%); }
+.overview-share-link > div { min-width: 0; }
+
+/* History */
+.metric-card { --tone: #bbadff; background: linear-gradient(120deg, color-mix(in srgb, var(--tone) 6%, var(--panel)), var(--panel) 85%); }
+.metric-card.solar { --tone: var(--solar); }
+.metric-card.home { --tone: var(--home); }
+.metric-card.export { --tone: var(--export); }
+.metric-card > span { display: flex; gap: 8px; align-items: center; font-size: .875rem; font-weight: 600; color: var(--text-secondary); }
+.metric-card svg { color: var(--tone); flex: none; }
+.metric-card > strong { color: var(--tone); margin-top: 12px; }
+.metric-card small::first-letter { text-transform: uppercase; }
+.metric-card > small { display: block; }
+.chart-line { vector-effect: non-scaling-stroke; }
+.chart-wrap svg { height: clamp(172px, 16vw, 235px); }
+.grid-rule { stroke: #a9cbea24; stroke-dasharray: 3 5; vector-effect: non-scaling-stroke; }
+.chart-legend { flex-wrap: wrap; color: var(--text-secondary); }
+.chart-legend i { width: 14px; height: 3px; border-radius: 2px; }
+.history-inspection-rail, .panel-history-inspection-rail { flex-wrap: wrap; background: #0b132066; border-color: transparent; transition: background .22s, border-color .22s; }
+.history-inspection-rail.active, .panel-history-inspection-rail.active { background: #0b1320; }
+.chart-scale { margin-top: 12px; }
+.history-inspection-rail:empty, .chart-scale:empty { display: none; }
+.chart-empty { padding: 12px; text-align: center; background: #121e2dd9; border-radius: 12px; }
+.health-meter i { min-width: 0; }
+.health-metric-card { overflow-wrap: anywhere; }
+.health-metric-card::after { opacity: .55; }
+.health-metric-top span { font-size: var(--caption); }
+.panel-history-footnote { margin-top: 0; font-size: var(--detail); }
+.yield-meter p, .yield-meter > small { font-size: var(--detail); }
+.yield-segments i { height: 12px; }
+.energy-story { background: #0f1a28; }
+.energy-story-heading { flex-wrap: wrap; gap: 6px; }
+.energy-story-heading > span { font-size: .875rem; }
+.energy-split-bar { height: 8px; }
+.period-tabs { width: fit-content; max-width: 100%; background: #080f1aba; border-radius: 13px; padding: 4px; gap: 3px; border: 1px solid var(--panel-border); }
+.period-tabs button, .history-chart-card .period-tabs button { padding: 8px 14px; min-height: 35px; border: none; border-radius: 9px; background: transparent; font-weight: 620; white-space: nowrap; }
+.period-tabs button.active { background: var(--solar); color: #18202a; box-shadow: 0 2px 8px #02081380; }
+.history-export-button { min-height: 40px; padding: 0 16px; }
+.history-chart-actions, .panel-history-heading { flex-wrap: wrap; }
+.history-chart-heading { flex-wrap: wrap; }
+.collection-summary-copy h2 { font-size: 23px; }
+.collection-summary-exact strong { color: var(--home); }
+.interactive-history-chart, .fleet-health-plot, .panel-sparkline-chart, .compact-health-graph { touch-action: pan-y pinch-zoom; }
+
+/* Grid exchange */
+.ledger-hero { --direction: var(--text-secondary); gap: 24px; align-items: center; padding: 26px; background: linear-gradient(105deg, var(--panel) 36%, color-mix(in srgb,var(--direction) 9%,var(--panel))); }
+.ledger-hero.export { --direction: var(--export); }
+.ledger-hero.import { --direction: var(--import); }
+.ledger-hero h2 { margin-bottom: 6px; }
+.exchange-route, .network-path { display: flex; color: var(--direction); align-items: center; gap: 8px; }
+.exchange-route { flex: 1 0 125px; max-width: 280px; }
+.exchange-route svg, .network-path svg { width: 44px; height: 44px; padding: 10px; border-radius: 50%; border: 1px solid var(--panel-border); background: #101a28; }
+.exchange-route span, .network-path i { position: relative; flex: 1; height: 2px; background: currentColor; }
+.exchange-route span::after { content: ""; display: block; position: absolute; left: 50%; top: -4px; width: 8px; height: 8px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.import .exchange-route span { transform: scaleX(-1); }
+.neutral .exchange-route span::after { display: none; }
+.grid-reading { min-width: 130px; align-self: center; }
+.grid-reading strong { white-space: nowrap; }
+.exchange-columns .import h3 { color: var(--import); }
+.exchange-columns .export h3 { color: var(--export); }
+.exchange-track, .charge-track { height: 7px; margin-bottom: 10px; border-radius: 9px; background: #ffffff10; }
+.exchange-columns article { padding: 22px; }
+.lifetime-value-section { border-color: var(--panel-border); background: #0e1724; }
+.lifetime-value-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.22fr); }
+.lifetime-value-scenario { container-type: inline-size; }
+.lifetime-value-scenario strong { font-size: clamp(20px, 12cqi, 36px); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.lifetime-value-scenario.midpoint-rate strong { font-size: clamp(24px, 13cqi, 46px); }
+.lifetime-value-heading strong { font-size: 20px; white-space: nowrap; }
+.lifetime-value-scenario span, .credit-estimate-grid span { font-size: var(--detail); }
+.credit-estimate-grid strong { font-size: clamp(18px, 1.6vw, 24px); }
+.tariff-settings-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+.tariff-settings-row .save-feedback { grid-column: 1 / -1; }
+.tariff-card input { font-size: 16px; }
+.tariff-card label > span:focus-within { border-color: var(--solar); }
+
+/* Panels, storage and fleet health */
+.system-vitals, .panel-summary { padding: 24px; }
+.vital-card { background: #0e1926d9; }
+.vital-card p { min-height: 0; margin-bottom: 0; }
+.vital-card small { margin-top: 8px; }
+.lifetime-value-row { flex-wrap: wrap; }
+.energy-unit-toggle { min-height: 32px; padding-inline: 12px; border-radius: 9px; font-size: var(--detail); }
+.storage-vital.empty-storage { min-height: 132px; padding-right: 33%; }
+.storage-vital.empty-storage strong { text-wrap: balance; color: var(--text-secondary); }
+.charge-track { max-width: 220px; margin: 12px 0; overflow: hidden; }
+.charge-track i { display: block; height: 100%; border-radius: inherit; background: var(--export); }
+.panel-summary { gap: 16px; }
+.panel-summary > div:last-child { flex-shrink: 0; }
+.panel-summary strong { color: var(--solar); }
+.panel-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 295px), 1fr)); }
+.panel-card, .compact-channel-card { transition: border-color .22s; }
+.panel-card { padding: 18px; background: linear-gradient(140deg, #192637, var(--panel) 68%); }
+.panel-card-head { font-size: var(--copy); }
+.panel-card-head small, .compact-channel-card small { overflow-wrap: anywhere; }
+.health-metric-card { background-color: #0e1926; }
+.compact-channel-card { background-color: #101a28; }
+.compact-channel-metrics > div { min-width: 0; }
+.compact-channel-metrics strong { overflow-wrap: anywhere; }
+
+/* Household and system */
+.household-hero, .system-status { background: linear-gradient(105deg, #203042, var(--panel) 75%); }
+.household-hero > div, .household-name-editor input, .access-list > *, .audit-list > * { min-width: 0; }
+.household-layout, .system-layout, .remote-gate-card { overflow-wrap: anywhere; }
+.household-name-editor { flex-wrap: wrap; }
+.household-name-editor input { flex: 1 1 240px; }
+.remote-identity-card { grid-column: 1 / -1; }
+.access-section .card-heading, .remote-link-ready { flex-wrap: wrap; }
+.access-section .card-heading { gap: 12px; }
+.access-section input, .access-section select, .household-name-editor input { background-color: #0d1724; }
+.network-card { grid-template-columns: minmax(0,1fr); align-content: start; font-size: .875rem; line-height: 1.55; }
+.network-path { max-width: 280px; margin-bottom: 28px; color: var(--home); }
+.network-path i { opacity: .5; }
+.save-feedback:empty { display: none; }
+.remote-link-ready img { flex-shrink: 0; }
+.charge-track i, .yield-segments i, .health-meter i { transition: width .45s var(--ease), background .32s; }
+.network-guidance { max-width: none; }
+.system-table { padding: 24px 24px 12px; }
+.system-table h2 { margin-bottom: 12px; }
+.system-table strong { max-width: 58%; color: var(--text-primary); }
+.system-table > div { font-size: .875rem; }
+.system-ring.live { color: var(--healthy); border-color: #59d69c45; background: #51cf9914; }
+.setup-dialog, .install-dialog { min-height: 0; max-height: calc(100dvh - 44px); overflow-y: auto; overscroll-behavior: contain; }
+.setup-dialog, .install-dialog, .remote-gate-card, .private-network-card { background: radial-gradient(ellipse at 20% 0%, #213448, transparent 75%), var(--panel); }
+.private-network-actions a { font-size: 1rem; }
+.private-network-card, .loading-screen { overflow-wrap: anywhere; }
+.setup-dialog input, .weather-location-search input { font-size: 16px; }
+.setup-progress > * { transition: background .28s var(--ease); }
+button, input, select, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--home); outline-offset: 3px; }
+button:not(:disabled):active { transform: translateY(1px); }
+@media (hover: hover) {
+  .panel-card:hover, .compact-channel-card:hover { border-color: #a8c8ee55; }
+  .period-tabs button:not(.active):hover { color: var(--text-primary); background: #ffffff0e; }
+  .system-table > div:hover { background: #ffffff05; }
+  .sidebar nav button:not(.active):hover, .icon-button:hover { color: var(--text-primary); background: #ffffff0d; }
+}
+
+/* Motion follows the current reading and direction. */
+@keyframes current-flow { to { stroke-dashoffset: -25; } }
+@keyframes solar-glow { to { opacity: .8; transform: scale(.97); } }
+@keyframes cloud-drift { to { transform: translateX(14px); } }
+@keyframes grid-flow { 0% { left: 0; opacity: 0; } 20%, 80% { opacity: 1; } 100% { left: 94%; opacity: 0; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(7px); } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes chart-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes status-beacon { 60% { box-shadow: 0 0 0 6px transparent; } }
+.current-pulse { animation: current-flow 1.65s linear infinite; }
+.loading-screen .brand-mark svg { animation: setup-spin 10s linear infinite; }
+.setup-progress i { height: 4px; }
+.setup-content > p:not(.eyebrow) { font-size: .875rem; }
+.dialog-close, .install-dialog-close { border-radius: 50%; background: #ffffff08; width: 36px; height: 36px; }
+.dialog-close:hover, .install-dialog-close:hover { background: #ffffff12; color: var(--text-primary); }
+.scene-sun { transform-box: fill-box; transform-origin: center; animation: solar-glow 5s ease-in-out infinite alternate; }
+.scene-cloud { animation: cloud-drift 14s ease-in-out infinite alternate; }
+.exchange-route span.connected::after { animation: grid-flow 2.2s infinite linear; }
+.status-pill.live .status-dot { animation: status-beacon 3s infinite ease-out; }
+.topbar h1, .section-page > *, .overview-grid > * { animation: page-in .34s var(--ease) backwards; }
+.section-page > :nth-child(2), .overview-grid > :nth-child(2) { animation-delay: .045s; }
+.section-page > :nth-child(n+3), .overview-grid > :nth-child(n+3) { animation-delay: .09s; }
+.install-dialog, .setup-dialog, .remote-gate-card, .private-network-card { animation: dialog-in .28s var(--ease); }
+.interactive-history-chart > svg { animation: chart-in .64s var(--ease); }
+.energy-split-bar > *, .exchange-track > *, .charge-track i { transition: width .52s var(--ease); }
+
+@media (max-width: 1120px) {
+  .health-summary-strip { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .weather-card:not(.weather-setup, .weather-unavailable) { grid-template-columns: minmax(150px, .65fr) minmax(260px, 1fr); }
+  .system-vitals-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .storage-vital { grid-column: 1 / -1; }
+  .network-card { padding: 22px; }
+  .topbar { margin-bottom: 18px; }
+}
+@media (max-width: 1000px) {
+  .overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .today-card { grid-column: 1; }
+  .today-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .overview-ledger-equations { grid-template-columns: 1fr 1fr; gap: 16px; }
+  .ledger-hero { gap: 16px; }
+  .ledger-hero h2 { font-size: 21px; }
+  .lifetime-value-scenario { padding: 12px; }
+}
+@media (max-width: 860px) {
+  .site-name { display: none; }
+  .page-household-name { display: block; text-transform: none; letter-spacing: 0; font-weight: 550; font-size: var(--copy); color: var(--text-tertiary); margin-top: 4px; overflow-wrap: anywhere; }
+  .tariff-settings-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sidebar nav button { padding: 0; }
+}
+@media (max-width: 640px) {
+  .content { padding: 20px 14px calc(102px + env(safe-area-inset-bottom)); }
+  .mobile-nav { bottom: max(10px, env(safe-area-inset-bottom)); padding: 5px; background: #101a29f2; overflow: visible; }
+  .mobile-nav button { min-height: 48px; font-size: clamp(10px, 2.85vw, 12px); align-content: center; }
+  .mobile-nav button.active { background: #ffc56017; }
+  .mobile-install { display: grid; }
+  .topbar-actions { gap: 7px; flex-shrink: 0; max-width: 136px; }
+  .topbar-actions .icon-button { width: 39px; height: 39px; }
+  .topbar-actions .approval-alert { order: 4; max-width: 100%; }
+  .history-inspection-rail.active { justify-content: flex-start; gap: 6px 12px; }
+  .history-inspection-rail.active > span { display: grid; grid-template-columns: auto 1fr; gap: 3px 5px; }
+  .history-inspection-rail.active > span strong { grid-column: 2; }
+  .history-inspection-rail.active > span i { align-self: center; }
+  .history-inspection-rail.active > span { font-size: var(--caption); }
+  .history-inspection-rail.active time { font-size: var(--detail); }
+  .topbar-actions .node-role-pill { display: none; }
+  .topbar h1 { font-size: clamp(22px, 6.6vw, 30px); }
+  .topbar .eyebrow { display: block; }
+  .section-page, .overview-grid { gap: 14px; }
+  .glass-card { border-radius: 18px; }
+  h2, .ledger-hero h2, .household-hero h2 { font-size: 19px; }
+  .flow-card, .today-card, .chart-card, .tariff-card, .panel-summary, .system-vitals,
+  .household-hero, .access-section, .network-card, .system-table, .system-status, .ledger-hero, .cloud-account-card { padding: 18px 15px; }
+  .energy-scene { margin: 9px auto 4px; }
+  .flow-values { margin-bottom: 15px; }
+  .flow-values span, .direct-use { font-size: var(--detail); }
+  .flow-values strong { font-size: clamp(16px, 4.9vw, 23px); white-space: nowrap; }
+  .today-metrics, .credit-estimate-grid { grid-template-columns: 1fr 1fr; }
+  .today-metrics strong { font-size: 19px; }
+  .overview-ledger-equations, .weather-card:not(.weather-setup, .weather-unavailable),
+  .lifetime-value-grid, .tariff-settings-row, .system-vitals-grid { grid-template-columns: minmax(0,1fr); }
+  .overview-share-link { width: 100%; min-width: 0; }
+  .weather-card:not(.weather-setup, .weather-unavailable) { gap: 10px; }
+  .weather-now { text-align: left; }
+  .weather-forecast { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+  .weather-forecast article { min-width: 0; padding: 9px 2px; }
+  .weather-forecast article > span { text-align: center; }
+  .weather-forecast article > span small { display: block; margin: 3px 0; }
+  .weather-setup-copy > .primary-button { width: 100%; }
+  .chart-card .card-heading { flex-direction: column; align-items: stretch; gap: 12px; }
+  .chart-wrap svg { height: 154px; }
+  .chart-legend { gap: 12px; }
+  .chart-axis { font-size: var(--caption); }
+  .history-summary-strip .metric-card > span { gap: 5px; }
+  .history-summary-strip .metric-card { padding: 13px 10px; }
+  .history-summary-strip .metric-card > strong { font-size: clamp(16px, 4.7vw, 24px); }
+  .energy-story { padding: 13px 10px; }
+  .period-tabs { width: 100%; }
+  .period-tabs button, .history-chart-card .period-tabs button { padding: 8px 4px; font-size: var(--detail); min-height: 38px; white-space: normal; flex: 1 1 auto; }
+  .ledger-hero { display: grid; grid-template-columns: 1fr auto; }
+  .ledger-hero > div:first-child { grid-column: 1 / -1; }
+  .exchange-route svg { width: 36px; height: 36px; padding: 8px; }
+  .grid-reading { min-width: 0; align-items: flex-end; }
+  .exchange-columns article, .lifetime-value-section, .credit-estimate-grid > * { padding: 14px; }
+  .credit-estimate-grid { gap: 9px; }
+  .credit-estimate-grid strong { font-size: 18px; }
+  .panel-summary { flex-wrap: wrap; }
+  .panel-summary > div:last-child { display: flex; gap: 12px; align-items: baseline; }
+  .panel-history-metrics span, .panel-history-metrics small { font-size: var(--caption); }
+  .vital-card { padding: 15px; }
+  .vital-card > strong, .lifetime-value-row > strong { font-size: 21px; }
+  .energy-unit-toggle { min-height: 38px; }
+  .system-status, .household-hero { gap: 14px; }
+  .household-hero, .cloud-account-card { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .household-hero > div, .cloud-account-card > div { grid-column: 1 / -1; grid-row: 2; }
+  .household-hero .access-orb { width: 40px; height: 40px; }
+  .household-name-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .household-name-editor input { font-size: 16px; }
+  .household-layout input, .household-layout select { font-size: 16px; }
+  .system-table > div { font-size: var(--copy); }
+  .remote-gate-card { padding: 28px 20px; }
+}
+@media (max-width: 365px) {
+  .content { padding-inline: 10px; }
+  .chart-axis > span:nth-child(even):not(:last-child) { display: none; }
+  .credit-estimate-grid, .household-name-editor { grid-template-columns: 1fr; }
+  .mobile-nav { left: 4px; right: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion-toggle { display: none; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

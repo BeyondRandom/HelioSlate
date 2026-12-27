@@ -4,6 +4,7 @@ import ctypes
 import json
 import logging
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -423,6 +424,14 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # Check the frozen TLS libraries without starting collection or touching user data.
+    if "--check-runtime" in sys.argv:
+        try:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        except (OSError, RuntimeError):
+            sys.exit(1)
+        sys.exit(0)
     try:
         main()
     except BaseException:

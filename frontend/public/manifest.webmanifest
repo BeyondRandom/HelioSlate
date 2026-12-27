@@ -4,8 +4,8 @@
   "description": "Private, shared solar monitoring for your household.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0c1014",
-  "theme_color": "#0c1014",
+  "background_color": "#0b111b",
+  "theme_color": "#0b111b",
   "categories": ["utilities", "lifestyle"],
   "icons": [
     {

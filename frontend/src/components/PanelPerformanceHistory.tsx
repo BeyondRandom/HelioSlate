@@ -1,3 +1,4 @@
+import { chartControls } from "../chartControls";
 import { useMemo, useState } from "react";
 import type { HistoryRange, PanelPerformanceSeries } from "../types";
 
@@ -245,23 +246,13 @@ function HealthTrend({
             <small>{active.point.comparison_minutes.toLocaleString()} matched daylight minutes</small>
           </>
         ) : (
-          <small>Hover to inspect the normalized output at a recorded interval.</small>
+          <small>Tap or hover to inspect readings.</small>
         )}
       </div>
       <div
         className="panel-history-plot"
-        tabIndex={0}
         aria-label={`${rangeLabels[range]} channel health trend. Use arrow keys to inspect recorded output relative to the household fleet.`}
-        onMouseMove={(event) => selectNearest(event.clientX, event.currentTarget)}
-        onMouseLeave={() => setActiveIndex(null)}
-        onFocus={() => setActiveIndex((current) => current ?? model.interactivePoints.length - 1)}
-        onBlur={() => setActiveIndex(null)}
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-          event.preventDefault();
-          const direction = event.key === "ArrowLeft" ? -1 : 1;
-          setActiveIndex((current) => Math.max(0, Math.min(model.interactivePoints.length - 1, (current ?? model.interactivePoints.length - 1) + direction)));
-        }}
+        {...chartControls(model.interactivePoints.length, selectNearest, setActiveIndex)}
       >
         <svg
           viewBox={`${chartViewBoxLeft} -4 ${chartViewBoxWidth} ${chartHeight + 10}`}

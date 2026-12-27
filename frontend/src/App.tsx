@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { chartControls } from "./chartControls";
+import { energy, gridReading, power } from "./readings";
 import packageInfo from "../package.json";
 import { api, PrivateNetworkUnavailableError } from "./api";
-import { GridIcon, HistoryIcon, HouseholdIcon, InstallIcon, OverviewIcon, PanelsIcon, SunIcon, SystemIcon } from "./components/Icons";
+import { GridIcon, HomeIcon, HistoryIcon, HouseholdIcon, InstallIcon, OverviewIcon, PanelsIcon, SunIcon, SystemIcon } from "./components/Icons";
 import { HistoryChart } from "./components/HistoryChart";
 import { FleetHealthDashboard } from "./components/FleetHealthDashboard";
 import { MiniChart } from "./components/MiniChart";
@@ -37,16 +39,6 @@ function isIOSDevice(): boolean {
 function isInstalledApp(): boolean {
   return window.matchMedia("(display-mode: standalone)").matches
     || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-}
-
-function power(value: number | null): string {
-  if (value == null) return "—";
-  if (value >= 1000) return `${(value / 1000).toFixed(2)} kW`;
-  return `${Math.round(value)} W`;
-}
-
-function energy(value: number | null): string {
-  return value == null ? "—" : `${value.toFixed(1)} kWh`;
 }
 
 function collectionDuration(minutes: number): string {
@@ -113,6 +105,8 @@ export default function App() {
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [remoteSession, setRemoteSession] = useState<RemoteSession | null>(null);
   const [page, setPage] = useState<Page>("overview");
+  const [motionPaused, setMotionPaused] = useState(false);
+  const motionLabel = motionPaused ? "Resume animations" : "Pause animations";
   const [setupOpen, setSetupOpen] = useState(false);
   const [installHelpOpen, setInstallHelpOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -245,6 +239,10 @@ export default function App() {
     };
   }, [remoteSession?.remote, remoteSession?.status]);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page]);
+
   const updated = useMemo(() => timeAgo(snapshot?.generated_at ?? null), [snapshot]);
 
   if (!remoteSession) {
@@ -263,7 +261,6 @@ export default function App() {
       : <main className="loading-screen"><span className="brand-mark"><SunIcon /></span><p>{error?.message || "Waking HelioSlate…"}</p></main>;
   }
 
-  const exporting = (snapshot.flow.grid_export_w.value ?? 0) > 0;
   const isRemote = remoteSession.remote;
   const visibleNavigation = isRemote
     ? navigation.map((item) => item.page === "household" ? { ...item, label: "Access" } : item)
@@ -277,22 +274,18 @@ export default function App() {
     ? nodeStatus.server_name || "Connected to household host"
     : "Collecting for this household";
 
+  const household = householdAccess?.household_name || nodeStatus?.server_name || "HelioSlate";
   return (
-    <div className="app-shell">
+    <div className={`app-shell${motionPaused ? " motion-paused" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark"><SunIcon /></span>
           <span>HelioSlate<small>Local solar <b className="brand-version">v{packageInfo.version}</b></small></span>
         </div>
-        {nodeStatus && (
-          <button className={`node-role-card ${nodeStatus.mode}`} onClick={() => setPage("system")}>
-            <span className="status-dot live" />
-            <span><strong>{nodeRole}</strong><small>{nodeRoleDetail}</small></span>
-          </button>
-        )}
+        <div className="site-name"><HomeIcon /><span>{household}</span></div>
         <nav aria-label="Primary">
           {visibleNavigation.map(({ page: target, label, icon: Icon }) => (
-            <button key={target} className={page === target ? "active" : ""} onClick={() => setPage(target)}>
+            <button key={target} aria-current={page === target ? "page" : undefined} aria-label={label} title={label} className={page === target ? "active" : ""} onClick={() => setPage(target)}>
               <Icon /><span>{label}</span>
               {target === "household" && (householdAccess?.requests.length ?? 0) > 0 && (
                 <b className="nav-count">{householdAccess?.requests.length}</b>
@@ -300,7 +293,7 @@ export default function App() {
             </button>
           ))}
           {!appInstalled && (
-            <button className="install-nav-button" onClick={startInstall}>
+            <button className="install-nav-button" aria-label="Install app" title="Install app" onClick={startInstall}>
               <InstallIcon /><span>Install app</span>
             </button>
           )}
@@ -317,20 +310,24 @@ export default function App() {
       <main className="content">
         <header className="topbar">
           <div>
-            <p className="eyebrow">{snapshot.connection.mode === "fixture" ? "A calm preview of your system" : "Your system at a glance"}</p>
-            <h1>{visibleNavigation.find((item) => item.page === page)?.label}</h1>
-            {page === "overview" && (householdAccess?.household_name || nodeStatus?.server_name) && (
-              <span className="page-household-name">{householdAccess?.household_name || nodeStatus?.server_name}</span>
-            )}
+            <p className="eyebrow">{new Date(snapshot.generated_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</p>
+            <h1 key={page}>{visibleNavigation.find((item) => item.page === page)?.label}</h1>
+            <span className="page-household-name">{household}</span>
           </div>
           <div className="topbar-actions">
+            <button className="icon-button motion-toggle" title={motionLabel} aria-label={motionLabel} onClick={() => setMotionPaused(paused => !paused)}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <path d={motionPaused ? "M6 4v16l14-8Z" : "M6 5h4v14H6Zm8 0h4v14h-4Z"} />
+              </svg>
+            </button>
+            {!appInstalled && <button className="mobile-install icon-button" aria-label="Install app" onClick={startInstall}><InstallIcon /></button>}
             {(householdAccess?.requests.length ?? 0) > 0 && (
               <button className="approval-alert" onClick={() => setPage("household")}>
                 {householdAccess?.requests.length} approval {householdAccess?.requests.length === 1 ? "request" : "requests"}
               </button>
             )}
             {nodeStatus && (
-              <button className={`node-role-pill ${nodeStatus.mode}`} onClick={() => setPage("system")} title={nodeRoleDetail}>
+              <button className={`node-role-pill ${nodeStatus.mode}`} onClick={() => setPage("system")} title={nodeRoleDetail} aria-label={nodeRole}>
                 <span className="status-dot live" />
                 <span>{nodeRole}</span>
               </button>
@@ -342,7 +339,7 @@ export default function App() {
 
         {snapshot.connection.needs_setup && (
           <button className="setup-banner" onClick={() => setSetupOpen(true)}>
-            <span><strong>Preview mode</strong> These values are illustrative. Connect your PVS6 to begin private, local collection.</span>
+            <span><strong>Preview mode</strong> Connect your PVS6 to replace sample readings with live data.</span>
             <b>Finish setup <span>→</span></b>
           </button>
         )}
@@ -357,7 +354,6 @@ export default function App() {
         {page === "overview" && (
           <Overview
             snapshot={snapshot}
-            exporting={exporting}
             history={history}
             ledger={ledger}
             householdAccess={householdAccess}
@@ -375,7 +371,6 @@ export default function App() {
         {page === "grid" && (
           <GridExchange
             snapshot={snapshot}
-            exporting={exporting}
             ledger={ledger}
             tariff={tariff}
             readOnly={isRemote}
@@ -397,9 +392,8 @@ export default function App() {
 
       <nav className="mobile-nav" aria-label="Mobile navigation">
         {visibleNavigation.map(({ page: target, label, icon: Icon }) => (
-          <button key={target} className={page === target ? "active" : ""} onClick={() => setPage(target)}><Icon /><span>{label.split(" ")[0]}</span></button>
+          <button key={target} aria-current={page === target ? "page" : undefined} aria-label={label} title={label} className={page === target ? "active" : ""} onClick={() => setPage(target)}><Icon /><span>{target === "household" ? "Access" : target === "overview" ? "Home" : label.split(" ")[0]}</span></button>
         ))}
-        {!appInstalled && <button className="install-nav-button" onClick={startInstall}><InstallIcon /><span>Install</span></button>}
       </nav>
 
       {installHelpOpen && <InstallHelpDialog onClose={() => setInstallHelpOpen(false)} />}
@@ -536,7 +530,6 @@ function RemoteAccessGate({ session }: { session: RemoteSession }) {
 
 function Overview({
   snapshot,
-  exporting,
   history,
   ledger,
   householdAccess,
@@ -546,7 +539,6 @@ function Overview({
   onSaveWeather,
 }: {
   snapshot: Snapshot;
-  exporting: boolean;
   history: HistorySample[];
   ledger: HistoryLedger | null;
   householdAccess: HouseholdAccess | null;
@@ -567,17 +559,9 @@ function Overview({
     : null;
   return (
     <div className="page-grid overview-grid">
-      <PowerFlow snapshot={snapshot} />
-      <section className="metric-stack live-power-spectrum glass-card" aria-label="Live power readings">
-        <div className="live-spectrum-heading"><span>Live power</span><small>Right now</small></div>
-        <MetricCard tone="solar" label="Solar production" value={power(snapshot.flow.solar_w.value)} note="Live output" />
-        <MetricCard tone="home" label="Home consumption" value={power(snapshot.flow.home_w.value)} note="Using now" />
-        <MetricCard tone={exporting ? "export" : "import"} label={exporting ? "Grid export" : "Grid import"} value={power(exporting ? snapshot.flow.grid_export_w.value : snapshot.flow.grid_import_w.value)} note={exporting ? "Surplus leaving" : "Power returning"} />
-      </section>
-      <WeatherCard weather={weather} error={weatherError} readOnly={weatherReadOnly} onSave={onSaveWeather} />
-      <MiniChart history={history} />
+      <PowerFlow snapshot={snapshot} night={weather?.current?.is_day === false && !weather.stale} />
       <section className="today-card glass-card">
-        <div className="card-heading"><div><p className="eyebrow">Rolling ledger</p><h2>Past 24 hours</h2></div><span className="subtle">Energy only</span></div>
+        <div className="card-heading"><div><p className="eyebrow">Energy summary</p><h2>Past 24 hours</h2></div><HistoryIcon /></div>
         <div className="today-metrics">
           <span><small>Generated</small><strong>{energy(today?.solar_kwh ?? null)}</strong><i className="solar" /></span>
           <span><small>Consumed</small><strong>{energy(today?.home_kwh ?? null)}</strong><i className="home" /></span>
@@ -586,15 +570,25 @@ function Overview({
         </div>
         <div className="overview-ledger-equations">
           <div>
-            <small>Home use supplied by</small>
+            <small>Home powered by</small>
+            <div className="energy-split-bar" aria-hidden="true">
+              <i className="solar-fill" style={{width: `${energyShare(breakdown.solarDirectKwh, breakdown.homeKwh)}%`}} />
+              <i className="import-fill" style={{width: `${energyShare(breakdown.gridImportKwh, breakdown.homeKwh)}%`}} />
+            </div>
             <strong><span className="solar-text">{energy(breakdown.solarDirectKwh)} solar</span><b>+</b><span className="import-text">{energy(breakdown.gridImportKwh)} grid</span></strong>
           </div>
           <div>
-            <small>Solar production went to</small>
+            <small>Solar sent to</small>
+            <div className="energy-split-bar" aria-hidden="true">
+              <i className="home-fill" style={{width: `${energyShare(breakdown.solarDirectKwh, breakdown.solarKwh)}%`}} />
+              <i className="export-fill" style={{width: `${energyShare(breakdown.gridExportKwh, breakdown.solarKwh)}%`}} />
+            </div>
             <strong><span className="home-text">{energy(breakdown.solarDirectKwh)} home</span><b>+</b><span className="export-text">{energy(breakdown.gridExportKwh)} grid</span></strong>
           </div>
         </div>
       </section>
+      <MiniChart history={history} />
+      <WeatherCard weather={weather} error={weatherError} readOnly={weatherReadOnly} onSave={onSaveWeather} />
       {remote?.enabled && remote.remote_url && (
         <section className="overview-share-card glass-card">
           <div className="overview-share-copy">
@@ -620,7 +614,14 @@ function Overview({
 }
 
 function MetricCard({ tone, label, value, note }: { tone: string; label: string; value: string; note: string }) {
-  return <article className={`metric-card glass-card ${tone}`}><div className="metric-orb" /><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
+  const Icon = tone === "solar" ? SunIcon : tone === "home" ? HomeIcon : tone === "export" ? GridIcon : HistoryIcon;
+  return (
+    <article className={`metric-card glass-card ${tone}`}>
+      <span><Icon />{label}</span>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </article>
+  );
 }
 
 function EnergyBreakdown({ values, rangeLabel }: { values: EnergyBreakdownValues; rangeLabel: string }) {
@@ -628,12 +629,14 @@ function EnergyBreakdown({ values, rangeLabel }: { values: EnergyBreakdownValues
   const homeGridShare = energyShare(values.gridImportKwh, values.homeKwh);
   const solarHomeShare = energyShare(values.solarDirectKwh, values.solarKwh);
   const solarGridShare = energyShare(values.gridExportKwh, values.solarKwh);
+  const hasHomeSplit = values.homeKwh != null && values.homeKwh > 0 && values.solarDirectKwh != null && values.gridImportKwh != null;
+  const hasSolarSplit = values.solarKwh != null && values.solarKwh > 0 && values.solarDirectKwh != null && values.gridExportKwh != null;
   const balanceDifference = values.productionBalanceKwh;
   const showBalanceNote = balanceDifference != null && Math.abs(balanceDifference) >= 0.1;
   return (
     <section className="energy-breakdown-card glass-card">
       <div className="card-heading energy-breakdown-heading">
-        <div><p className="eyebrow">Energy source and destination</p><h2>How your energy added up</h2></div>
+        <div><p className="eyebrow">Energy breakdown</p><h2>Home use and solar output</h2></div>
         <span className="subtle">Recorded · {rangeLabel}</span>
       </div>
       <div className="energy-breakdown-grid">
@@ -644,11 +647,13 @@ function EnergyBreakdown({ values, rangeLabel }: { values: EnergyBreakdownValues
             <b>+</b>
             <span className="import-text"><small>Drawn from grid</small><strong>{energy(values.gridImportKwh)}</strong></span>
           </div>
-          <div className="energy-split-bar" aria-label={`${homeSolarShare.toFixed(0)} percent solar and ${homeGridShare.toFixed(0)} percent grid`}>
-            <i className="solar-fill" style={{ width: `${homeSolarShare}%` }} />
-            <i className="import-fill" style={{ width: `${homeGridShare}%` }} />
-          </div>
-          <p><span className="solar-text">{homeSolarShare.toFixed(0)}% solar</span><span className="import-text">{homeGridShare.toFixed(0)}% grid</span></p>
+          {hasHomeSplit && <>
+            <div className="energy-split-bar" aria-label={`${homeSolarShare.toFixed(0)} percent solar and ${homeGridShare.toFixed(0)} percent grid`}>
+              <i className="solar-fill" style={{ width: `${homeSolarShare}%` }} />
+              <i className="import-fill" style={{ width: `${homeGridShare}%` }} />
+            </div>
+            <p><span className="solar-text">{homeSolarShare.toFixed(0)}% solar</span><span className="import-text">{homeGridShare.toFixed(0)}% grid</span></p>
+          </>}
         </article>
         <article className="energy-story solar-story">
           <div className="energy-story-heading"><span>Where solar production went</span><strong>{energy(values.solarKwh)}</strong></div>
@@ -657,16 +662,18 @@ function EnergyBreakdown({ values, rangeLabel }: { values: EnergyBreakdownValues
             <b>+</b>
             <span className="export-text"><small>Sent to grid</small><strong>{energy(values.gridExportKwh)}</strong></span>
           </div>
-          <div className="energy-split-bar" aria-label={`${solarHomeShare.toFixed(0)} percent used at home and ${solarGridShare.toFixed(0)} percent exported`}>
-            <i className="home-fill" style={{ width: `${solarHomeShare}%` }} />
-            <i className="export-fill" style={{ width: `${solarGridShare}%` }} />
-          </div>
-          <p><span className="home-text">{solarHomeShare.toFixed(0)}% used here</span><span className="export-text">{solarGridShare.toFixed(0)}% exported</span></p>
+          {hasSolarSplit && <>
+            <div className="energy-split-bar" aria-label={`${solarHomeShare.toFixed(0)} percent used at home and ${solarGridShare.toFixed(0)} percent exported`}>
+              <i className="home-fill" style={{ width: `${solarHomeShare}%` }} />
+              <i className="export-fill" style={{ width: `${solarGridShare}%` }} />
+            </div>
+            <p><span className="home-text">{solarHomeShare.toFixed(0)}% used here</span><span className="export-text">{solarGridShare.toFixed(0)}% exported</span></p>
+          </>}
         </article>
       </div>
       <p className="energy-breakdown-note">
-        Direct solar use is calculated from recorded home use minus measured grid import.
-        {showBalanceNote && ` The two meter paths differ by ${energy(Math.abs(balanceDifference))} because uncollected intervals remain gaps.`}
+        Direct solar use is estimated from recorded home and grid readings or from production minus exports.
+        {showBalanceNote && ` The two meter paths differ by ${energy(Math.abs(balanceDifference))}. Gaps are excluded.`}
       </p>
     </section>
   );
@@ -725,7 +732,7 @@ function History({ history, collection }: { history: HistorySample[]; collection
   const coverage = totals && elapsedSeconds
     ? Math.min(100, Math.round((totals.coverage_seconds / elapsedSeconds) * 100))
     : 0;
-  const coverageText = totals?.coverage_seconds
+  const coverageText = !series ? "—" : totals?.coverage_seconds
     ? coverage === 0 ? "<1%" : `${coverage}%`
     : "No live data";
   const rangeText: Record<HistoryRange, string> = {
@@ -743,19 +750,24 @@ function History({ history, collection }: { history: HistorySample[]; collection
   return (
     <div className="section-page">
       <section className="summary-strip history-summary-strip">
-        <MetricCard tone="solar" label={`Generated ${rangeText[range]}`} value={energy(totals?.solar_kwh ?? null)} note="Observed intervals only" />
-        <MetricCard tone="home" label={`Used ${rangeText[range]}`} value={energy(totals?.home_kwh ?? null)} note="Observed intervals only" />
-        <MetricCard tone="export" label={`Sent to grid ${rangeText[range]}`} value={energy(totals?.grid_export_kwh ?? null)} note="Observed intervals only" />
-        <MetricCard tone="export" label={`${rangeText[range][0].toUpperCase()}${rangeText[range].slice(1)} coverage`} value={coverageText} note="Missing time remains a gap" />
+        <MetricCard tone="solar" label="Generated" value={energy(breakdown.solarKwh)} note={rangeText[range]} />
+        <MetricCard tone="home" label="Used at home" value={energy(breakdown.homeKwh)} note={rangeText[range]} />
+        <MetricCard tone="export" label="Sent to grid" value={energy(breakdown.gridExportKwh)} note={rangeText[range]} />
+        <MetricCard tone="coverage" label="Coverage" value={coverageText} note={rangeText[range]} />
       </section>
+      <HistoryChart range={range} series={series} loading={loading} onRangeChange={(next) => {
+        if (next !== range) {
+          setSeries(null);
+          setRange(next);
+        }
+      }} />
       <EnergyBreakdown values={breakdown} rangeLabel={rangeText[range]} />
-      <HistoryChart range={range} series={series} loading={loading} onRangeChange={setRange} />
       <section className="glass-card collection-summary-card">
         <span className="collection-summary-icon"><HistoryIcon /></span>
         <div className="collection-summary-copy">
-          <p className="eyebrow">Observed collection</p>
-          <h2>{collection?.sample_minutes ? collectionDuration(collection.sample_minutes) : "History begins with live collection"}</h2>
-          <p>One-minute aggregates only. Missing time remains a real gap.</p>
+          <p className="eyebrow">Observed collection · All time</p>
+          <h2>{collection == null ? "—" : collection.sample_minutes ? collectionDuration(collection.sample_minutes) : "History begins with live collection"}</h2>
+          <p>Includes only minutes with recorded data.</p>
         </div>
         {(collection?.sample_minutes ?? 0) > 0 && (
           <div className="collection-summary-exact">
@@ -771,14 +783,12 @@ function History({ history, collection }: { history: HistorySample[]; collection
 
 function GridExchange({
   snapshot,
-  exporting,
   ledger,
   tariff,
   readOnly,
   onSaveTariff,
 }: {
   snapshot: Snapshot;
-  exporting: boolean;
   ledger: HistoryLedger | null;
   tariff: TariffSettings;
   readOnly: boolean;
@@ -790,6 +800,7 @@ function GridExchange({
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
   const period = ledger?.periods[periodName];
+  const { exporting, importing, tone: gridTone, watts, moving } = gridReading(snapshot);
   const importValue = period?.grid_import_kwh ?? null;
   const exportValue = period?.grid_export_kwh ?? null;
   const periodLabels = {
@@ -874,13 +885,23 @@ function GridExchange({
 
   return (
     <div className="section-page">
-      <section className="ledger-hero glass-card">
-        <div><p className="eyebrow">Grid direction</p><h2>{exporting ? "Your surplus is leaving for the grid" : "The grid is supporting your home"}</h2><p>The grid is shown as an exchange ledger—never as a battery. Totals include only intervals HelioSlate actually observed.</p></div>
-        <div className={`grid-reading ${exporting ? "export" : "import"}`}><GridIcon /><small>{exporting ? "Exporting now" : "Importing now"}</small><strong>{power(exporting ? snapshot.flow.grid_export_w.value : snapshot.flow.grid_import_w.value)}</strong></div>
+      <section className={`ledger-hero glass-card ${gridTone}`}>
+        <div>
+          <p className="eyebrow">{["live", "demo"].includes(snapshot.connection.state) ? "Power now" : "Last reading"}</p>
+          <h2>{exporting ? "Sending surplus to the grid" : importing ? "Drawing power from the grid" : watts == null ? "Waiting for a grid reading" : "Grid balanced"}</h2>
+          <p>Energy totals below cover recorded intervals only.</p>
+        </div>
+        <div className="exchange-route" aria-hidden="true">
+          <HomeIcon /><span className={moving ? "connected" : ""} /><GridIcon />
+        </div>
+        <div className={`grid-reading ${gridTone}`}>
+          <small>{exporting ? "Export" : importing ? "Import" : "Grid power"}</small>
+          <strong>{power(watts)}</strong>
+        </div>
       </section>
       <div className="period-tabs" role="group" aria-label="Grid history period">
         {(Object.keys(periodLabels) as Array<keyof typeof periodLabels>).map((name) => (
-          <button key={name} className={periodName === name ? "active" : ""} onClick={() => setPeriodName(name)}>
+          <button key={name} aria-pressed={periodName === name} className={periodName === name ? "active" : ""} onClick={() => setPeriodName(name)}>
             {periodLabels[name]}
           </button>
         ))}
@@ -893,7 +914,7 @@ function GridExchange({
         <div className="tariff-copy">
           <p className="eyebrow">Utility value estimate</p>
           <h2>{exportRate == null && importRate == null ? "Add your import price and export credit" : "Energy cost and credit"}</h2>
-          <p>These flat-rate estimates use only energy HelioSlate observed. Rolling windows preserve real gaps; the 30-day pace normalizes partial recorded coverage to thirty full days.</p>
+          <p>Estimates use your saved rates. The 30-day projection scales recorded usage to 30 full days.</p>
         </div>
         <section className="lifetime-value-section" aria-label="Lifetime generation value scenarios">
           <div className="lifetime-value-heading">
@@ -901,7 +922,7 @@ function GridExchange({
               <small>Lifetime generation value</small>
               <strong>{energy(lifetimeGenerationKwh)}</strong>
             </div>
-            <p>Three hypothetical values for the same lifetime production. These are comparisons, not recorded revenue or savings.</p>
+            <p>Compare the same lifetime output at both rates and their average. Actual savings depend on how much you used at home.</p>
           </div>
           <div className="lifetime-value-grid">
             <article className="lifetime-value-scenario export-rate">
@@ -914,7 +935,7 @@ function GridExchange({
                   : `${energy(lifetimeGenerationKwh)} × ${exportRate.toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 3, maximumFractionDigits: 3 })} per kWh`}</span>
             </article>
             <article className="lifetime-value-scenario retail-rate">
-              <small>At the electricity purchase price</small>
+              <small>If every kWh were purchased</small>
               <strong>{currency(lifetimeRetailValue)}</strong>
               <span>{lifetimeGenerationKwh == null
                 ? "Lifetime production has not been reported"
@@ -962,13 +983,13 @@ function GridExchange({
 
 function ExchangeCard({ label, value, tone, period }: { label: string; value: number | null; tone: "import" | "export"; period: HistoryPeriod | undefined }) {
   const maximum = Math.max(period?.grid_import_kwh ?? 0, period?.grid_export_kwh ?? 0);
-  const width = value != null && maximum > 0 ? `${Math.max(2, (value / maximum) * 100)}%` : "2%";
+  const width = value != null && maximum > 0 ? `${(value / maximum) * 100}%` : "0%";
   return (
-    <article className="glass-card">
+    <article className={`glass-card ${tone}`}>
       <p className="eyebrow">{label}</p>
       <h3>{energy(value)}</h3>
-      <div className={`exchange-bar ${tone}`} style={{ width }} />
-      <small>{period?.sample_minutes ? `${period.sample_minutes} recorded minute buckets; collection gaps excluded.` : "No recorded intervals in this period."}</small>
+      <div className="exchange-track"><div className={`exchange-bar ${tone}`} style={{ width }} /></div>
+      <small>{period?.sample_minutes ? `${collectionDuration(period.sample_minutes)} recorded` : "No recorded intervals in this period."}</small>
     </article>
   );
 }
@@ -981,7 +1002,14 @@ function Panels({ snapshot, history }: { snapshot: Snapshot; history: PanelHisto
   return (
     <div className="section-page">
       <SystemVitals snapshot={snapshot} />
-      <section className="panel-summary glass-card"><div><p className="eyebrow">Panel + microinverter inventory</p><h2>{devices.length} known channels</h2><p>Each channel is the combined AC output of one panel and its paired microinverter. A weak channel identifies where to investigate, but power alone cannot distinguish shade, panel, wiring, or inverter causes.</p></div><div><small>Reporting now</small><strong>{reporting.length} / {devices.length}</strong><small>Median {power(median)}</small></div></section>
+      <section className="panel-summary glass-card">
+        <div>
+          <p className="eyebrow">Panels & microinverters</p>
+          <h2>{devices.length} channels</h2>
+          <p>Each reading combines a panel and its microinverter. Low output can have several causes, including shade.</p>
+        </div>
+        <div><small>Reporting now</small><strong>{reporting.length} / {devices.length}</strong><small>Median {power(median)}</small></div>
+      </section>
       <div className="panel-grid">
         {devices.map((device, index) => {
           const panelSeries = series.get(device.id);
@@ -1035,12 +1063,12 @@ function SystemVitals({ snapshot }: { snapshot: Snapshot }) {
   const lifetimeValue = snapshot.energy.solar_kwh == null
     ? "—"
     : lifetimeUnit === "kWh"
-      ? `${snapshot.energy.solar_kwh.toFixed(1)} kWh`
+      ? energy(snapshot.energy.solar_kwh)
       : `${(snapshot.energy.solar_kwh / 1000).toFixed(snapshot.energy.solar_kwh >= 10_000 ? 2 : 3)} MWh`;
   return (
     <section className={`system-vitals glass-card ${storage.detected ? "has-storage" : "no-storage"}`}>
       <div className="system-vitals-heading">
-        <div><p className="eyebrow">System vitals</p><h2>Lifetime, storage, and thermal evidence</h2></div>
+        <div><p className="eyebrow">System vitals</p><h2>Production, temperature & storage</h2></div>
         <span className="subtle">Device reported · read only</span>
       </div>
       {storage.detected && (
@@ -1065,21 +1093,26 @@ function SystemVitals({ snapshot }: { snapshot: Snapshot }) {
               </button>
             )}
           </div>
-          <p>{snapshot.energy.solar_kwh == null ? "The gateway did not report a system lifetime counter." : "Gateway-reported solar lifetime counter."}</p>
+          <p>{snapshot.energy.solar_kwh == null ? "The gateway did not report a system lifetime counter." : "Total solar energy reported by the gateway."}</p>
         </article>
         <article className="vital-card thermal-vital">
           <span>Microinverter heat-sinks</span>
           <strong>{maximumTemperature == null ? "Not reported" : `${maximumTemperature.toFixed(0)}°C max`}</strong>
-          <p>{medianTemperature == null ? "No channel temperature evidence is available." : `${medianTemperature.toFixed(0)}°C median across reporting channels.`}</p>
+          <p>{medianTemperature == null ? "No temperature readings yet." : `${medianTemperature.toFixed(0)}°C median across reporting channels.`}</p>
           <small>{thermalChannels.length} of {snapshot.inverters.length} reporting</small>
         </article>
         <article className={`vital-card storage-vital ${storage.detected ? "" : "empty-storage"}`}>
           <span>Battery storage</span>
           <strong>{storage.detected ? (storage.state_of_charge_percent == null ? "Detected" : `${storage.state_of_charge_percent.toFixed(0)}% charged`) : "No battery reported"}</strong>
-          <p>{storage.detected ? (storage.state || "Storage telemetry is present; operating state was not reported.") : "This PVS6 has not supplied affirmative storage evidence."}</p>
+          {storage.detected && <>
+            <p>{storage.state || "Operating state unavailable"}</p>
+            {storage.state_of_charge_percent != null && <div className="charge-track" aria-hidden="true">
+              <i style={{ width: `${Math.min(100, Math.max(0, storage.state_of_charge_percent))}%` }} />
+            </div>}
+          </>}
           {storage.detected && (
             <small>{[
-                storage.power_w == null ? null : `${power(Math.abs(storage.power_w))} signed power`,
+                storage.power_w == null ? null : `${storage.power_w < 0 ? "−" : ""}${power(Math.abs(storage.power_w))} power`,
                 storage.energy_kwh == null ? null : `${energy(storage.energy_kwh)} stored`,
                 storage.backup_minutes == null ? null : `${Math.round(storage.backup_minutes)} min backup`,
               ].filter(Boolean).join(" · ") || "Additional battery values were not reported."}</small>
@@ -1170,18 +1203,8 @@ function PanelSparkline({
     <div className="panel-sparkline">
       <div
         className="panel-sparkline-chart"
-        tabIndex={0}
         aria-label="Interactive panel output chart. Move across the curve or use the arrow keys to inspect time and wattage."
-        onMouseMove={(event) => selectNearestPoint(event.clientX, event.currentTarget)}
-        onMouseLeave={() => setActivePointIndex(null)}
-        onFocus={() => setActivePointIndex((current) => current ?? orderedPoints.length - 1)}
-        onBlur={() => setActivePointIndex(null)}
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-          event.preventDefault();
-          const direction = event.key === "ArrowLeft" ? -1 : 1;
-          setActivePointIndex((current) => Math.max(0, Math.min(orderedPoints.length - 1, (current ?? orderedPoints.length - 1) + direction)));
-        }}
+        {...chartControls(orderedPoints.length, selectNearestPoint, setActivePointIndex)}
       >
         <svg viewBox="0 0 100 46" preserveAspectRatio="none" role="img" aria-label="Panel output compared with the household panel median over the last 24 hours">
           <line className="grid-line" x1="0" y1="24" x2="100" y2="24" />
@@ -1241,11 +1264,7 @@ function PanelYieldMeter({
   const comparison = Math.abs(delta) <= 2
     ? "Tracking the household median"
     : `${Math.abs(delta)}% ${delta < 0 ? "less" : "more"} energy than the median`;
-  const diagnostic = relativeYield < 0.9
-    ? "Persistent timed deficits can indicate shade, debris, or a panel issue."
-    : relativeYield > 1.1
-      ? "This panel outperformed the household median."
-      : "Output is close to the household median.";
+  const diagnostic = relativeYield < 0.9 ? "Check for recurring shade, debris or a panel issue." : "";
   return (
     <div className={`yield-meter ${tone}`}>
       <div className="yield-meter-heading">
@@ -1256,8 +1275,8 @@ function PanelYieldMeter({
         {Array.from({ length: segmentCount }, (_, index) => <i className={`${index < activeSegments ? "active" : ""} ${index === 7 ? "median-mark" : ""}`} key={index} />)}
       </div>
       <div className="yield-scale"><span>50%</span><b>100% median</b><span>150%</span></div>
-      <p><strong>{comparison}.</strong> {diagnostic}</p>
-      <small>{comparisonMinutes} comparable minute buckets · {(observedWh / 1000).toFixed(2)} vs {(medianWh / 1000).toFixed(2)} kWh median</small>
+      <p><strong>{comparison}.</strong>{diagnostic && ` ${diagnostic}`}</p>
+      <small>{collectionDuration(comparisonMinutes)} compared · {(observedWh / 1000).toFixed(2)} vs {(medianWh / 1000).toFixed(2)} kWh median</small>
     </div>
   );
 }
@@ -1571,14 +1590,14 @@ function Household({
             <button className={`save-action-button compact ${nameSaveState === "saved" ? "saved" : ""}`} disabled={working === "household-name" || !householdName.trim() || householdName.trim() === access.household_name} onClick={renameHousehold}>{working === "household-name" ? "Saving…" : nameSaveState === "saved" ? "Name saved ✓" : "Save name"}</button>
           </div>
           <span className={`save-feedback name ${nameSaveState}`} role="status" aria-live="polite">{nameSaveState === "saved" ? "Saved. This name now appears on every approved dashboard." : nameSaveState === "error" ? "The name could not be saved." : ""}</span>
-          <p>This computer is the host and local authority. Collection continues in the background, and new accounts receive no telemetry until you explicitly approve them here.</p>
+          <p>This computer records your solar data in the background. Only viewers you approve can see it.</p>
         </div>
         <span className="access-role owner">Owner &amp; host</span>
       </section>
 
       <section className="access-section glass-card remote-access-card">
         <div className="card-heading">
-          <div><p className="eyebrow">Private remote access</p><h2>{remote?.enabled ? "Connected securely" : "Connect your Google identity"}</h2></div>
+          <div><p className="eyebrow">Private remote access</p><h2>{remote?.enabled ? "Connected securely" : "Connect Tailscale"}</h2></div>
           <span className={`cloud-state ${remote?.enabled ? "connected" : ""}`}>
             {remote?.enabled ? "Active" : remote?.signed_in ? "Ready" : "Sign-in needed"}
           </span>
@@ -1898,9 +1917,13 @@ function System({ snapshot, nodeStatus, remote }: { snapshot: Snapshot; nodeStat
   return (
     <div className="section-page system-layout">
       <section className="system-status glass-card"><span className={`system-ring ${snapshot.connection.state}`}><SunIcon /></span><div><p className="eyebrow">{remote ? "Remote host state" : "Collection state"}</p><h2>{snapshot.connection.message}</h2><p>{snapshot.connection.latency_ms ? `${Math.round(snapshot.connection.latency_ms)} ms round trip` : "Waiting for a live gateway round trip"}</p></div></section>
-      <section className="system-table glass-card">{rows.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</section>
+      <section className="system-table glass-card">
+        <h2>Gateway details</h2>
+        {rows.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}
+      </section>
       <section className="network-card glass-card">
         <div>
+          <div aria-hidden="true" className="network-path"><PanelsIcon /><i /><HomeIcon /><i /><OverviewIcon /></div>
           <p className="eyebrow">HelioSlate network</p>
           <h2>{remote ? "Remote read-only browser" : nodeStatus?.mode === "client" ? "Paired dashboard" : "Host server running"}</h2>
           <p>

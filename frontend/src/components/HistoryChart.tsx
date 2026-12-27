@@ -1,3 +1,4 @@
+import { chartControls } from "../chartControls";
 import { useMemo, useState } from "react";
 import type { HistoryRange, HistorySeries, HistorySeriesPoint } from "../types";
 
@@ -206,7 +207,7 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
                   key={name}
                   className={range === name ? "active" : ""}
                   aria-pressed={range === name}
-                  onClick={() => onRangeChange(name)}
+                  onClick={() => { setActivePointIndex(null); onRangeChange(name); }}
                 >
                   {rangeLabels[name]}
                 </button>
@@ -237,23 +238,14 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
             {activePoint.is_partial && <small>Partial bucket · recorded observations only</small>}
           </>
         ) : (
-          <small>Hover over the plot to inspect all three recorded values without covering the graph.</small>
+          model?.points.length ? <small>Tap or hover to inspect readings.</small> : null
         )}
       </div>
       <div
+        key={range}
         className="chart-wrap interactive-history-chart"
-        tabIndex={0}
         aria-label={`Interactive ${rangeLabels[range]} energy chart. Move across the chart or use arrow keys to inspect generated, used, and exported energy.`}
-        onMouseMove={(event) => selectNearestPoint(event.clientX, event.currentTarget)}
-        onMouseLeave={() => setActivePointIndex(null)}
-        onFocus={() => setActivePointIndex((current) => current ?? Math.max(0, (model?.points.length ?? 1) - 1))}
-        onBlur={() => setActivePointIndex(null)}
-        onKeyDown={(event) => {
-          if (!model?.points.length || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-          event.preventDefault();
-          const direction = event.key === "ArrowLeft" ? -1 : 1;
-          setActivePointIndex((current) => Math.max(0, Math.min(model.points.length - 1, (current ?? model.points.length - 1) + direction)));
-        }}
+        {...chartControls(model?.points.length ?? 0, selectNearestPoint, setActivePointIndex)}
       >
         <svg
           viewBox={`${viewBoxLeft} -8 ${viewBoxWidth} ${height + 30}`}
@@ -306,8 +298,7 @@ export function HistoryChart({ range, series, loading, onRangeChange }: Props) {
         {model?.ticks.map((tick) => <span key={tick}>{axisLabel(tick, range)}</span>)}
       </div>
       <div className="chart-scale">
-        {model ? `Peak ${scaleLabel(model.maximum)} per ${intervalLabels[range]}` : ""}
-        {" · "}gaps are uncollected time
+        {model?.points.length ? `Peak ${scaleLabel(model.maximum)} per ${intervalLabels[range]} · gaps are uncollected time` : ""}
       </div>
     </section>
   );
