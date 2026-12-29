@@ -1,0 +1,124 @@
+/* All layers share the camera projection of the two Blender lighting passes. */
+.flow-card .energy-scene {
+  width: 100%;
+  aspect-ratio: 720/270;
+  flex: none;
+  position: relative;
+  isolation: isolate;
+  margin: auto;
+  pointer-events: none;
+}
+.energy-scene > * { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat; }
+.energy-scene canvas { width: 100%; height: 100%; }
+.valley-sky {
+  inset: -5% -3% -1%;
+  mask-image: radial-gradient(ellipse 60% 59% at 50% 50%, #000 38%, transparent 84%);
+  background: radial-gradient(ellipse at 22% 39%, #5e8eaa75, transparent 62%),
+              radial-gradient(ellipse at 71% 54%, #4f98bc52, transparent 64%);
+}
+.after-dark .valley-sky { background: radial-gradient(ellipse at 41% 42%, #273f6bde, transparent 70%); }
+.valley-orb {
+  inset: 1.1% auto auto 10.4%;
+  opacity: var(--daylight);
+  width: 12.55%;
+  aspect-ratio: 1;
+  background-image: url("../assets/energy/rays.webp");
+  animation: rotation 38s linear infinite;
+}
+.valley-orb::before, .valley-orb::after { content: ""; position: absolute; }
+.valley-orb::before {
+  inset: -60%;
+  background: radial-gradient(closest-side, #ffd165d6, #ffaf4242 43%, transparent);
+  animation: light-breathe 4.7s ease-in-out alternate infinite;
+}
+.valley-orb::after {
+  inset: 15%;
+  background: url("../assets/energy/sun.webp") center/contain no-repeat;
+  animation: rotation 38s linear infinite reverse;
+}
+.after-dark .valley-orb {
+  inset: 3% auto auto 11.3%;
+  width: 10.4%;
+  background: none;
+  animation: float-moon 12s ease-in-out alternate infinite;
+}
+.after-dark .valley-orb::before { background: radial-gradient(closest-side, #92cfffaa, #7297ff38 50%, transparent); }
+.after-dark .valley-orb::after { inset: 0; background-image: url("../assets/energy/moon.webp"); animation: none; }
+.constellation {
+  background-image:
+    radial-gradient(circle at 4% 18%, #dcefff 1px, transparent 1.8px),
+    radial-gradient(circle at 11% 9%, #fdfbda .65px, transparent 1.2px),
+    radial-gradient(circle at 19% 10%, #d3edff 1.1px, transparent 2px),
+    radial-gradient(circle at 30% 19%, #d3edff 1px, transparent 1.6px),
+    radial-gradient(circle at 37% 8%, #ffebc6 .7px, transparent 1.3px),
+    radial-gradient(circle at 67% 7%, #e3fbff 1.1px, transparent 2px),
+    radial-gradient(circle at 72% 15%, #e9eaff .9px, transparent 1.4px),
+    radial-gradient(circle at 78% 7%, #ebf3ff .8px, transparent 1.6px),
+    radial-gradient(circle at 92% 18%, #d3edff .9px, transparent 1.3px),
+    radial-gradient(circle at 96% 7%, #ffffd7 1px, transparent 1.7px);
+  animation: light-breathe 2.8s ease-in-out alternate infinite;
+}
+/* Keep the power cables in front of the weather at every viewport size. */
+.sky-weather {
+  z-index: 1;
+  mask-image: linear-gradient(to right, transparent, #000 6% 94%, transparent),
+              linear-gradient(transparent, #000 8% 96%, transparent);
+  mask-composite: intersect;
+}
+.valley-model, .array-glint, .chimney-light, .tower-beacon { z-index: 2; }
+.flow-cables {
+  z-index: 3;
+  mask-image: linear-gradient(to right, transparent, #000 6% 94%, transparent);
+}
+.tempest .valley-sky {
+  background: radial-gradient(ellipse at 53% 31%, #776cb68c, #29366f66 49%, transparent 77%);
+}
+.frost .valley-sky {
+  background: radial-gradient(ellipse at 45% 29%, #72adc8aa, #36659980 52%, transparent 83%);
+}
+.misty .valley-sky {
+  background: radial-gradient(ellipse at 45% 43%, #bcd5e1aa, #7899ab88 52%, transparent 84%);
+}
+.valley-ridge {
+  background-image: url("../assets/energy/pass.webp");
+  opacity: calc(.45 * var(--atmosphere));
+  transform: translateY(8%);
+  mask-image: linear-gradient(to right,transparent,#000 12% 88%,transparent),linear-gradient(#000 23%,#000a 43%,transparent 68%);
+  mask-composite: intersect;
+}
+.after-dark .valley-ridge { opacity: calc(.26 * var(--atmosphere)); filter: saturate(.7) hue-rotate(22deg); }
+.valley-model {
+  mask-image: linear-gradient(to right, #000 94%, transparent 100%);
+  filter: brightness(var(--brightness)) saturate(var(--saturation)) drop-shadow(0 6px 4px #01081366);
+}
+.glaze .valley-sky { background: radial-gradient(ellipse at 50% 40%, #77bad964, transparent 76%); }
+.after-dark.glaze .valley-model, .after-dark.glaze .grid-substation {
+  filter: brightness(var(--brightness)) saturate(.89) hue-rotate(9deg) drop-shadow(0 6px 4px #01081366);
+}
+.tower-beacon {
+  inset: 3.1% auto auto 81.19%;
+  width: 4.25%;
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side,#ffcf90 9%,#ff7257ac 25%,transparent 84%);
+  animation: aerial 4.75s ease-in-out infinite;
+}
+.array-glint {
+  clip-path: polygon(7.8% 34.7%,27.7% 39.3%,25.2% 61.7%,5.4% 57.7%);
+  background-image: linear-gradient(118deg,transparent 40%,#ffffeb2e 48%,#fff9df50 50%,#ffffef1c 53%,transparent 59%);
+  background-size: 36% 100%;
+  background-position: -60% 0;
+  animation: reflected-light 12s linear infinite;
+}
+.after-dark .chimney-light, .tempest .chimney-light {
+  background: radial-gradient(ellipse 7% 16% at 45% 53%,#ffbb6147,transparent),
+              radial-gradient(ellipse 8% 16% at 57% 52%,#ffbb6152,transparent);
+  animation: light-breathe 7s ease-in-out infinite alternate;
+}
+@keyframes rotation { to {transform:rotate(360deg)} }
+@keyframes reflected-light { 0%,20% {background-position:-60% 0} 58%,100% {background-position:56% 0} }
+@keyframes float-moon { to {transform:translateY(-5%) rotate(-7deg)} }
+@keyframes light-breathe { to {opacity:.59} }
+@keyframes aerial { 0%,58%,100% {opacity:.12} 70% {opacity:.95} }
+@media(max-width:640px) {
+  .flow-card .energy-scene {margin:10px 0 5px}
+}

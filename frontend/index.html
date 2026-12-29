@@ -6,15 +6,38 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0b111b" />
     <meta name="application-name" content="HelioSlate" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="HelioSlate" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href="/src/assets/type/helio-arc-display-semibold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/assets/type/helio-arc-text-regular.woff2" as="font" type="font/woff2" crossorigin />
     <title>HelioSlate</title>
+    <style>
+      body { margin: 0; background: #0b111b; }
+      .launch-screen { min-height: 100vh; min-height: 100svh; display: grid; justify-items: center; align-content: center; gap: 12px; background: radial-gradient(ellipse at 50% 40%,#1c3448,transparent 58%),#0b111b; color: #b8cbdd; font: 14px var(--type-text,system-ui); }
+      .launch-screen strong { color: #f6f9fc; font: 720 clamp(32px,6vw,48px)/1.15 var(--type-display,system-ui); letter-spacing: -.035em; }
+      .launch-sun { position:relative; width: 96px; height: 96px; margin-bottom: 14px; background: radial-gradient(circle at 39% 28%,#fffae0 3%,#ffce66 40%,#ed8531 71%); border-radius: 50%; box-shadow: 0 0 65px #ffbf4a37; }
+      .launch-sun::before { content:""; position:absolute; inset:-18%; border-radius:50%; background: repeating-conic-gradient(#ffcf74 0 4deg, transparent 4deg 30deg); -webkit-mask:radial-gradient(transparent 55%,black 56%); mask:radial-gradient(transparent 55%,black 56%); animation: launch-orbit 16s linear infinite; }
+      .launch-track { width: 182px; height: 3px; background:#b4d7fa20; border-radius: 8px; overflow:hidden; margin-top:10px; }
+      .launch-track::before { content:""; display:block; width:45%; height:100%; background:linear-gradient(90deg,#ffcf74,#6fe4d0); border-radius:8px; animation: launch-pulse 1.25s ease-in-out infinite alternate; }
+      @keyframes launch-orbit { to { transform: rotate(360deg); } }
+      @keyframes launch-pulse { to { transform: translateX(122%); } }
+      @media(prefers-reduced-motion:reduce){ .launch-screen div::before { animation:none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="launch-screen">
+        <div class="launch-sun" aria-hidden="true"></div>
+        <strong>HelioSlate</strong>
+        <span role="status">Opening your dashboard…</span>
+        <div class="launch-track" aria-hidden="true"></div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

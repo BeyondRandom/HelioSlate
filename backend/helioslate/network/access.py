@@ -328,7 +328,20 @@ class HouseholdStore:
                 if display_name:
                     member.display_name = display_name
                 session.commit()
-                return member_dict(member)
+                result = member_dict(member)
+                if member.status == "approved":
+                    # Each open dashboard compares revisions independently. Reading
+                    # a request on one phone must not consume it for other devices.
+                    result["refresh_id"] = session.scalar(
+                        select(AccessAudit.id)
+                        .where(
+                            AccessAudit.event == "dashboard_refresh_requested",
+                            AccessAudit.subject == member.login,
+                        )
+                        .order_by(AccessAudit.created_at.desc())
+                        .limit(1)
+                    )
+                return result
             invitations = list(
                 session.scalars(
                     select(HouseholdInvitation)
@@ -557,6 +570,21 @@ class HouseholdStore:
                 )
             )
             return [member_dict(member) for member in members]
+
+    def approved_viewer(
+        self, member_id: str, *, actor: str, refresh: bool = False
+    ) -> str | None:
+        with Session(self.engine) as session:
+            member = session.get(HouseholdMember, member_id)
+            if not member or member.status != "approved" or member.role != "viewer":
+                return None
+            login = member.login
+            if refresh:
+                self._audit(
+                    session, "dashboard_refresh_requested", actor=actor, subject=login
+                )
+                session.commit()
+            return login
 
     def members(self) -> list[dict[str, object]]:
         with Session(self.engine) as session:

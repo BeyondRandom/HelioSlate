@@ -1,8 +1,8 @@
-import type { Snapshot } from "../types";
+import type { Snapshot, WeatherResponse } from "../types";
 import { EnergyScene } from "./EnergyScene";
 import { gridReading, isCurrent, power } from "../readings";
 
-export function PowerFlow({ snapshot, night }: { snapshot: Snapshot; night: boolean }) {
+export function PowerFlow({ snapshot, weather }: { snapshot: Snapshot; weather: WeatherResponse | null }) {
   const { flow, connection } = snapshot;
   const solar = flow.solar_w.value;
   const home = flow.home_w.value;
@@ -22,7 +22,7 @@ export function PowerFlow({ snapshot, night }: { snapshot: Snapshot; night: bool
         solar={isCurrent(snapshot, flow.solar_w) ? solar : null}
         grid={moving ? grid : null}
         importing={importing}
-        night={night}
+        weather={weather}
       />
       <div className="flow-values">
         <div className="solar-text"><span>Solar</span><strong>{power(solar)}</strong></div>

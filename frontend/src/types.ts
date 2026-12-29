@@ -231,6 +231,8 @@ export interface HouseholdAccess {
 
 export interface RemoteSession {
   remote: boolean;
+  app_version?: string;
+  refresh_id?: string | null;
   id?: string;
   login: string | null;
   display_name: string | null;
@@ -365,6 +367,12 @@ export interface WeatherCurrent {
   condition_label: string;
   cloud_cover_percent: number | null;
   wind_mph: number | null;
+  wind_direction_deg?: number | null;
+  cloud_winds?: { pressure_hpa: number; cover_percent: number; wind_mph: number; direction_deg: number }[];
+  visibility_m?: number | null;
+  snow_depth_m?: number | null;
+  dew_point_f?: number | null;
+  ground_temperature_f?: number | null;
   wind_gust_mph: number | null;
   is_day: boolean;
   shortwave_radiation_w_m2: number | null;

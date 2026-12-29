@@ -7,17 +7,22 @@ import logging
 import secrets
 import time
 from collections import defaultdict, deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from email.errors import HeaderParseError
+from email.headerregistry import Address
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 import qrcode
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -38,15 +43,18 @@ from helioslate.api.schemas import (
     TailscaleOAuthIntegrationRequest,
     TariffRequest,
     TrustRequest,
+    ViewerUpdateRequest,
     WeatherLocationRequest,
 )
-from helioslate.config import ConfigStore, default_data_dir
+from helioslate.config import AppConfig, ConfigStore, default_data_dir
 from helioslate.diagnostics.export import create_diagnostics_zip
 from helioslate.network.access import HouseholdStore, normalize_login
 from helioslate.network.invitations import (
+    dashboard_update_draft,
     invitation_email_draft,
     mailto_url,
     onboarding_url,
+    send_dashboard_update,
     send_invitation_email,
 )
 from helioslate.network.pairing import PairingStore
@@ -160,12 +168,21 @@ def create_app(
         credential = tailscale_credentials.get(server_id)
         return TailscaleApiClient(credential) if credential else None
 
+    # Reserve separate, small worker pools for the dashboard and large reports.
+    # Duplicated web requests share a future across the PC and private servers.
+    quick_reads = ThreadPoolExecutor(max_workers=2, thread_name_prefix="Dashboard")
+    report_reads = ThreadPoolExecutor(max_workers=2, thread_name_prefix="History")
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if run_collector and store.load().node_mode == "host":
             await collector.start()
-        yield
-        await collector.stop()
+        try:
+            yield
+        finally:
+            await collector.stop()
+            quick_reads.shutdown(wait=False, cancel_futures=True)
+            report_reads.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(
         title="HelioSlate",
@@ -174,12 +191,52 @@ def create_app(
         redoc_url=None,
         lifespan=lifespan,
     )
+    # Streaming events are excluded by Starlette. Compress the large JSON
+    # histories on the way to household phones.
+    app.add_middleware(GZipMiddleware, minimum_size=1500, compresslevel=2)
     app.state.config_store = store
     app.state.collector = collector
     app.state.history = history
     app.state.pairing = pairing
     app.state.household = household
     app.state.weather = weather
+
+    read_guard = Lock()
+    pending_reads: dict[str, Future[bytes]] = {}
+    recent_results: dict[str, tuple[float, bytes]] = {}
+
+    async def read_history(
+        key: str,
+        load: Callable[[], object],
+        *,
+        quick: bool = False,
+        ttl: float = 15,
+    ) -> Response:
+        # Cache the serialized bytes only on the host, after the regular
+        # authorization checks. Avoid encoding large responses on the event loop.
+        def produce() -> bytes:
+            try:
+                data = JSONResponse(load()).body
+                if ttl:
+                    with read_guard:
+                        recent_results[key] = time.monotonic() + ttl, data
+                return data
+            finally:
+                with read_guard:
+                    pending_reads.pop(key, None)
+
+        with read_guard:
+            cached = recent_results.get(key)
+            if cached and time.monotonic() < cached[0]:
+                return Response(cached[1], media_type="application/json")
+            pending = pending_reads.get(key)
+            if pending is None:
+                workers = quick_reads if quick else report_reads
+                pending = workers.submit(produce)
+                pending_reads[key] = pending
+        # Closing one tab must not cancel a query shared by other viewers.
+        data = await asyncio.shield(asyncio.wrap_future(pending))
+        return Response(data, media_type="application/json")
 
     remote_attempts: dict[str, deque[float]] = defaultdict(deque)
     remote_read_paths = {
@@ -245,10 +302,6 @@ def create_app(
             token,
         )
 
-    async def local_or_remote(path: str, local: Any) -> Any:
-        if store.load().node_mode == "client":
-            return await remote_client().request_json(path)
-        return await asyncio.to_thread(local) if callable(local) else local
 
     @app.middleware("http")
     async def paired_lan_access(request: Request, call_next: Any) -> Any:
@@ -264,6 +317,10 @@ def create_app(
                         {"detail": "Authenticated Tailscale identity required"},
                         status_code=401,
                     )
+                return await call_next(request)
+            # Static files contain no telemetry. A fresh install requests
+            # dozens of them and must not exhaust the private API budget.
+            if not path.startswith("/api/"):
                 return await call_next(request)
             if remote_rate_limited(login):
                 return JSONResponse(
@@ -381,6 +438,12 @@ def create_app(
             )
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        elif request.url.path.startswith("/assets/") and response.status_code == 200:
+            response.headers["Cache-Control"] = (
+                "public, max-age=31536000, immutable"
+                if "-" in Path(request.url.path).stem and not request.url.path.endswith(".png")
+                else "no-cache"
+            )
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; connect-src 'self'; script-src 'self'"
@@ -401,6 +464,7 @@ def create_app(
             owner = await asyncio.to_thread(household.owner)
             return {
                 "remote": False,
+                "app_version": __version__,
                 "status": "approved",
                 "role": "owner",
                 "login": owner.get("login") if owner else None,
@@ -430,6 +494,7 @@ def create_app(
         return {
             "remote": True,
             **identity,
+            "app_version": __version__,
             "dashboard_session": dashboard_session,
         }
 
@@ -639,17 +704,27 @@ def create_app(
             raise HTTPException(status_code=422, detail="hours must be between 1 and 8784")
         if store.load().node_mode == "client":
             return await remote_client().request_json(f"/api/v1/history?hours={hours}")
-        return await asyncio.to_thread(history.recent, hours)
+        return await read_history(
+            f"recent:{hours}", lambda: history.recent(hours),
+            quick=hours <= 24, ttl=15 if hours == 24 else 0,
+        )
 
     @app.get("/api/v1/history/summary")
     async def history_summary() -> Any:
-        return await local_or_remote(
-            "/api/v1/history/summary", history.collection_summary
-        )
+        if store.load().node_mode == "client":
+            return await remote_client().request_json("/api/v1/history/summary")
+        return await read_history("summary", history.collection_summary, quick=True)
 
     @app.get("/api/v1/history/ledger")
-    async def history_ledger() -> Any:
-        return await local_or_remote("/api/v1/history/ledger", history.ledger)
+    async def history_ledger(period: str | None = None) -> Any:
+        if period is not None and period not in {"day", "week", "month", "year"}:
+            raise HTTPException(status_code=422, detail="Unknown history period")
+        query = f"?period={period}" if period else ""
+        if store.load().node_mode == "client":
+            return await remote_client().request_json("/api/v1/history/ledger" + query)
+        return await read_history(
+            f"ledger:{period}", lambda: history.ledger(period), quick=period == "day"
+        )
 
     @app.get("/api/v1/history/series")
     async def history_series(period: str = "day") -> Any:
@@ -662,7 +737,9 @@ def create_app(
             return await remote_client().request_json(
                 f"/api/v1/history/series?period={period}"
             )
-        return await asyncio.to_thread(history.series, period)
+        return await read_history(
+            "series:" + period, lambda: history.series(period), quick=period == "day"
+        )
 
     @app.get("/api/v1/history/export.csv")
     async def history_export(period: str = "day") -> Response:
@@ -684,7 +761,9 @@ def create_app(
                     or f'attachment; filename="{filename}"'
                 },
             )
-        csv_content = await asyncio.to_thread(history.export_csv, period)
+        csv_content = await asyncio.get_running_loop().run_in_executor(
+            report_reads, history.export_csv, period
+        )
         return Response(
             content=csv_content,
             media_type="text/csv; charset=utf-8",
@@ -697,7 +776,9 @@ def create_app(
             raise HTTPException(status_code=422, detail="hours must be between 1 and 744")
         if store.load().node_mode == "client":
             return await remote_client().request_json(f"/api/v1/panels?hours={hours}")
-        return await asyncio.to_thread(history.panel_series, hours)
+        return await read_history(
+            f"panels:{hours}", lambda: history.panel_series(hours), ttl=15 if hours == 24 else 0
+        )
 
     @app.get("/api/v1/panels/series")
     async def panel_performance_series(period: str = "day") -> Any:
@@ -710,7 +791,9 @@ def create_app(
             return await remote_client().request_json(
                 f"/api/v1/panels/series?period={period}"
             )
-        return await asyncio.to_thread(history.panel_performance, period)
+        return await read_history(
+            "performance:" + period, lambda: history.panel_performance(period), ttl=45
+        )
 
     @app.get("/api/v1/settings/tariff")
     async def tariff_settings() -> dict[str, float | None]:
@@ -810,6 +893,7 @@ def create_app(
 
             certificate = x509.load_pem_x509_certificate(certificate_path.read_bytes())
             certificate_fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
+        addresses = [] if remote_request else await asyncio.to_thread(local_addresses)
         return {
             "mode": config.node_mode,
             "access_context": "remote" if remote_request else "local",
@@ -818,8 +902,8 @@ def create_app(
             "lan_port": config.lan_port,
             "lan_urls": [
                 f"https://{address}:{config.lan_port}"
-                for address in sorted(local_addresses())
-                if not address.is_loopback and not remote_request
+                for address in sorted(addresses)
+                if not address.is_loopback
             ],
             "remote_server_url": config.remote_server_url,
             "certificate_fingerprint": certificate_fingerprint,
@@ -1003,32 +1087,19 @@ def create_app(
             "remote": {
                 **remote_status,
             },
-            "integrations": {
-                "tailscale_api_configured": tailscale_auth_method(config.server_id)
-                is not None,
-                "tailscale_auth_method": tailscale_auth_method(config.server_id),
-                "tailscale_invitation_configured": tailscale_invitation_ready(
-                    config.server_id
-                ),
-                "tailscale_device_configured": bool(config.tailscale_device_id),
-                "onboarding_configured": bool(config.onboarding_base_url),
-                "email_configured": bool(
-                    config.smtp_host
-                    and config.smtp_sender
-                    and email_credentials.get(config.server_id)
-                ),
-                "smtp_sender": config.smtp_sender,
-            },
+            "integrations": await asyncio.to_thread(integration_settings, config),
             "audit": await asyncio.to_thread(household.audit, 30),
         }
 
     @app.get("/api/v1/integrations")
     async def integration_status() -> dict[str, object]:
-        config = store.load()
+        return await asyncio.to_thread(integration_settings, store.load())
+
+    def integration_settings(config: AppConfig) -> dict[str, object]:
+        method = tailscale_auth_method(config.server_id)
         return {
-            "tailscale_api_configured": tailscale_auth_method(config.server_id)
-            is not None,
-            "tailscale_auth_method": tailscale_auth_method(config.server_id),
+            "tailscale_api_configured": method is not None,
+            "tailscale_auth_method": method,
             "tailscale_invitation_configured": tailscale_invitation_ready(
                 config.server_id
             ),
@@ -1416,6 +1487,68 @@ def create_app(
             )
         return {"status": "denied"}
 
+    @app.post("/api/v1/household/members/{member_id}/update")
+    async def update_household_viewer(
+        member_id: str, body: ViewerUpdateRequest
+    ) -> dict[str, object]:
+        config = store.load()
+        owner = await asyncio.to_thread(household.owner)
+        if config.node_mode != "host" or not owner:
+            raise HTTPException(status_code=403, detail="Household owner required")
+        if not config.remote_access_enabled or not config.tailscale_remote_url:
+            raise HTTPException(status_code=409, detail="Enable private remote access first")
+        try:
+            base = normalize_remote_url(config.tailscale_remote_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        login = await asyncio.to_thread(
+            household.approved_viewer,
+            member_id,
+            actor=str(owner["login"]),
+            refresh=body.action == "refresh",
+        )
+        if not login:
+            raise HTTPException(status_code=404, detail="Approved viewer not found")
+        if body.action == "refresh":
+            return {"requested": True}
+
+        # A unique navigation path bypasses cached Home Screen pages. It conveys
+        # no authority. The portal checks the viewer's identity on every request.
+        link_id = body.link_id if body.action == "email" and body.link_id else secrets.token_hex(8)
+        url = f"{base}/refresh/{__version__}/{link_id}"
+        try:
+            address = Address(addr_spec=normalize_login(login))
+            if address.addr_spec != login or not address.domain:
+                raise ValueError
+        except (HeaderParseError, ValueError, IndexError) as exc:
+            if body.action == "link":
+                return {"url": url, "link_id": link_id, "draft": None}
+            raise HTTPException(status_code=422, detail="Use Copy link for this viewer") from exc
+        draft = dashboard_update_draft(login, url)
+        if body.action == "link":
+            return {"url": url, "link_id": link_id, "draft": draft}
+
+        password = await asyncio.to_thread(email_credentials.get, config.server_id)
+        if not password or not config.smtp_host or not config.smtp_sender:
+            raise HTTPException(status_code=409, detail="Set up direct email first")
+        try:
+            await asyncio.to_thread(
+                send_dashboard_update,
+                smtp_host=config.smtp_host,
+                smtp_port=config.smtp_port,
+                sender=config.smtp_sender,
+                password=password,
+                draft=draft,
+            )
+        except Exception as exc:
+            logger.warning("Dashboard email delivery failed: %s", type(exc).__name__)
+            raise HTTPException(
+                status_code=502,
+                detail="Could not confirm delivery. Check your sender or copy the link.",
+            ) from exc
+        return {"sent": True}
+
     @app.delete("/api/v1/household/members/{client_id}")
     async def revoke_household_member(client_id: str) -> dict[str, bool]:
         if store.load().node_mode != "host":
@@ -1654,8 +1787,13 @@ def create_app(
         async def frontend(path: str) -> FileResponse:
             candidate = selected_static / path
             if path and candidate.is_file() and selected_static in candidate.parents:
-                return FileResponse(candidate)
-            return FileResponse(selected_static / "index.html")
+                headers = {"Cache-Control": "no-store"} if path in {
+                    "sw.js", "manifest.webmanifest", "index.html"
+                } else None
+                return FileResponse(candidate, headers=headers)
+            return FileResponse(
+                selected_static / "index.html", headers={"Cache-Control": "no-store"}
+            )
 
     return app
 

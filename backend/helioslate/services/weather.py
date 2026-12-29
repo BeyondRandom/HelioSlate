@@ -13,6 +13,27 @@ from helioslate.config import ConfigStore
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 CACHE_LIFETIME = timedelta(minutes=15)
+# Sample low, middle and high cloud winds in the same forecast request.
+CLOUD_LEVELS = (925, 850, 700, 500, 300)
+
+
+def _cloud_winds(current: dict[str, Any]) -> list[dict[str, float]]:
+    surface = _number(current.get("surface_pressure"))
+    winds = []
+    for level in CLOUD_LEVELS:
+        if surface is not None and level >= surface:
+            continue  # This pressure level is below the local terrain.
+        cover = _number(current.get(f"cloud_cover_{level}hPa"))
+        speed = _number(current.get(f"wind_speed_{level}hPa"))
+        direction = _number(current.get(f"wind_direction_{level}hPa"))
+        if (cover is not None and 0 < cover <= 100 and speed is not None and speed >= 0
+                and direction is not None and 0 <= direction <= 360):
+            winds.append({
+                "pressure_hpa": level, "cover_percent": cover,
+                "wind_mph": speed, "direction_deg": direction,
+            })
+    return winds
+
 
 WMO_CONDITIONS: dict[int, tuple[str, str]] = {
     0: ("clear", "Clear sky"),
@@ -132,11 +153,13 @@ class WeatherService:
                 "attribution_url": "https://open-meteo.com/",
             }
         cache = self._read_cache()
+        fresh = False
         now = datetime.now(UTC)
         if cache and cache.get("location_key") == key:
             try:
                 fetched = datetime.fromisoformat(str(cache["fetched_at"]))
-                if now - fetched <= CACHE_LIFETIME:
+                fresh = now - fetched <= CACHE_LIFETIME
+                if fresh and cache.get("weather_schema") == 2:
                     return self._public_cache(cache, stale=False)
             except (KeyError, ValueError, TypeError):
                 pass
@@ -147,7 +170,11 @@ class WeatherService:
             "current": ",".join((
                 "temperature_2m", "apparent_temperature", "relative_humidity_2m",
                 "precipitation", "weather_code", "cloud_cover", "wind_speed_10m",
-                "wind_gusts_10m", "is_day", "shortwave_radiation",
+                "wind_gusts_10m", "wind_direction_10m", "is_day", "shortwave_radiation",
+                "visibility", "snow_depth", "surface_pressure",
+                "dew_point_2m", "soil_temperature_0cm",
+                *(f"{field}_{level}hPa" for level in CLOUD_LEVELS
+                  for field in ("cloud_cover", "wind_speed", "wind_direction")),
             )),
             "daily": ",".join((
                 "weather_code", "temperature_2m_max", "temperature_2m_min",
@@ -170,12 +197,15 @@ class WeatherService:
                 response.raise_for_status()
                 raw = response.json()
             payload = self._normalize_forecast(raw, config.weather_location_label or "Home")
-            stored = {"location_key": key, "fetched_at": now.isoformat(), "payload": payload}
+            stored = {
+                "weather_schema": 2, "location_key": key,
+                "fetched_at": now.isoformat(), "payload": payload,
+            }
             self._write_cache(stored)
             return {**payload, "stale": False}
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             if cache and cache.get("location_key") == key:
-                return self._public_cache(cache, stale=True)
+                return self._public_cache(cache, stale=not fresh)
             return self._unavailable("Current weather could not be reached")
 
     async def search(self, query: str) -> list[dict[str, Any]]:
@@ -240,6 +270,14 @@ class WeatherService:
                 "sunset": day_value("sunset"),
                 "shortwave_radiation_mj_m2": _number(day_value("shortwave_radiation_sum")),
             })
+        # Open-Meteo can return feet or metres depending on unit preferences.
+        units = raw.get("current_units") or {}
+
+        def metres(name: str) -> float | None:
+            value = _number(current.get(name))
+            factor = {"m": 1.0, "ft": 0.3048}.get(units.get(name))
+            return value * factor if value is not None and value >= 0 and factor else None
+
         return {
             "configured": True,
             "provider": "Open-Meteo",
@@ -257,6 +295,12 @@ class WeatherService:
                 "condition_label": condition_label,
                 "cloud_cover_percent": _number(current.get("cloud_cover")),
                 "wind_mph": _number(current.get("wind_speed_10m")),
+                "wind_direction_deg": _number(current.get("wind_direction_10m")),
+                "cloud_winds": _cloud_winds(current),
+                "visibility_m": metres("visibility"),
+                "snow_depth_m": metres("snow_depth"),
+                "dew_point_f": _number(current.get("dew_point_2m")),
+                "ground_temperature_f": _number(current.get("soil_temperature_0cm")),
                 "wind_gust_mph": _number(current.get("wind_gusts_10m")),
                 "is_day": bool(current.get("is_day", 1)),
                 "shortwave_radiation_w_m2": _number(current.get("shortwave_radiation")),

@@ -48,7 +48,7 @@ Credential Manager and clearly requests replacement when needed.
    enabled.
 3. Select **Create secure invitation**.
 4. Choose Gmail, Outlook, Yahoo Mail, the default mail app, or copy the message.
-   HelioSlate never requests an email password and never sends automatically.
+   New invitations open as drafts. Review the message and send it yourself.
 5. Review the populated message and press **Send**.
 6. The recipient opens the public helper, installs Tailscale, signs in with
    their own account, skips Tailscale's optional second-device introduction,
@@ -58,6 +58,46 @@ Credential Manager and clearly requests replacement when needed.
 8. Their dashboard remains at **Waiting for owner approval** with no telemetry.
 9. On the host, compare their authenticated email with the invitation and
    select **Approve read-only** or **Deny**.
+
+## Update an approved viewer
+
+On the host, open **Household access → Household viewers**. Choose a person.
+
+- **Refresh access** asks that viewer’s open dashboards running 0.17.0 or
+  later to load the current app when they next check in. A suspended phone
+  can check in when the viewer brings it back to the foreground.
+- **Copy fresh link** creates a unique private address that skips an older
+  saved page. The link contains no account details or sign-in credentials.
+  It still requires the correct Tailscale connection and an approved account.
+- **Email link** previews a message addressed to the viewer’s approved login.
+  Choose a mail app and send the draft, or use **Set up direct email** to
+  store an SMTP app password in Windows Credential Manager. Direct delivery
+  uses TLS and requires **Send now** for each message. **Remove sender**
+  clears the stored credential.
+
+If the phone has an older app, open a fresh link in Safari on iPhone or
+Chrome on Android with Tailscale connected. **Install app** verifies the
+version with the host. On iPhone, choose **Share → Add to Home Screen** and
+leave **Open as Web App** on if shown. On Android, choose **Install** when
+offered. Test the new icon before removing an older one.
+
+Under **Connected dashboards**, updated devices report the app version and
+whether they opened in a browser or as a Home Screen app. A refresh preserves
+the household approval. It cannot repair a disconnected Tailscale account.
+
+**Install latest version** opens the private dashboard at `/install`. Bookmark
+this address or share it with an approved viewer. It always asks the host for
+the current version. A phone running a copy from before 0.17.0 may need to
+open this link directly. The host cannot change a page that is offline.
+
+If Safari cannot establish a secure connection even when the PC responds
+to Tailscale Ping, check the private address and Tailscale DNS settings.
+On iPhone, [iCloud Private Relay](https://support.apple.com/en-us/102022)
+can affect access. Test with it temporarily disabled and restore the setting
+after the test. If only that test works, see the
+[Tailscale discussion of iPhone DNS routing](https://github.com/tailscale/tailscale/issues/21677).
+The phone's network administrator manages that setting. Revoking a viewer
+will not resolve a connection failure before sign-in.
 
 ## Revoke access
 

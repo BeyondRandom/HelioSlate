@@ -1,0 +1,87 @@
+/* The conductors, tower light and cottage share one fixed camera projection. */
+.ledger-hero.grid-exchange-hero {
+  display: grid;
+  grid-template-columns: minmax(0, .97fr) minmax(0, 1.36fr) minmax(145px, .44fr);
+  align-items: center;
+  gap: clamp(12px, 2vw, 32px);
+  padding-block: 18px;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 38% 98% at 57% 53%, #39698769, transparent 94%),
+    linear-gradient(105deg, var(--panel) 24%, color-mix(in srgb, var(--direction) 10%, var(--panel)));
+}
+.ledger-hero.grid-exchange-hero h2 { text-wrap: balance; }
+.ledger-hero.grid-exchange-hero p:not(.eyebrow) { text-wrap: pretty; }
+.grid-exchange-hero .grid-reading { min-width: 0; align-items: flex-end; }
+.grid-exchange-hero .grid-reading strong { font-size: clamp(30px, 2.65vw, 42px); }
+.grid-scene {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 704 / 230;
+  isolation: isolate;
+  pointer-events: none;
+}
+.grid-scene > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.grid-scene .valley-sky {
+  inset: -8% 0;
+  height: 116%;
+}
+.grid-scene .valley-orb {
+  inset: 1% auto auto 41%;
+  width: 10.8%;
+  height: auto;
+  background-size: contain;
+}
+.grid-scene.after-dark .valley-orb {
+  inset: 0 auto auto 42%;
+  width: 9%;
+}
+.grid-scene .grid-power {
+  z-index: 3;
+  mask-image: linear-gradient(to right, transparent, #000 6% 94%, transparent);
+}
+.grid-scene .grid-foothills {
+  top: 5%;
+  background: url("../assets/energy/pass.webp") center / 100% 100% no-repeat;
+  opacity: calc(.39 * var(--atmosphere));
+  mask-image: radial-gradient(ellipse 70% 47% at 51% 37%, #000 18%, transparent 77%);
+}
+.grid-scene .grid-substation {
+  z-index: 2;
+  background: center / 100% 100% no-repeat;
+  filter: brightness(var(--brightness)) saturate(var(--saturation)) drop-shadow(0 6px 5px #030b1896);
+  mask-image: linear-gradient(to right, #000 95%, transparent 100%);
+}
+@media (max-width: 930px) {
+  .ledger-hero.grid-exchange-hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 14px 16px;
+  }
+  .ledger-hero.grid-exchange-hero > div:first-child { grid-column: 1; }
+  .grid-exchange-hero .grid-scene {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: center;
+    max-width: 540px;
+  }
+  .grid-exchange-hero .grid-reading { grid-area: 1 / 2; }
+}
+@media (max-width: 540px) {
+  .ledger-hero.grid-exchange-hero { grid-template-columns: 1fr; gap: 10px; padding-block: 16px; }
+  .grid-exchange-hero .grid-scene { grid-area: 2 / 1; }
+  .grid-exchange-hero .grid-reading {
+    grid-area: 3 / 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 10px;
+    border-top: 1px solid var(--panel-border);
+  }
+  .grid-exchange-hero .grid-reading strong { font-size: 28px; }
+  .ledger-hero.grid-exchange-hero p:not(.eyebrow) { font-size: 12px; }
+}

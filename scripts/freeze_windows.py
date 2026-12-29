@@ -48,7 +48,7 @@ build_options = {
 with patch("socket.gethostname", return_value="build-host"):
     setup(
         name="HelioSlate",
-        version="0.14.0",
+        version="0.17.2",
         description="Private, local-first SunPower PVS6 monitoring dashboard",
         options={"build_exe": build_options},
         executables=[

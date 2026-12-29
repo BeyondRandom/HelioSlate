@@ -1,15 +1,16 @@
 # HelioSlate
 
-HelioSlate is a private, local-first monitoring dashboard for a
-homeowner-owned SunPower/SunStrong PVS6. It collects authenticated telemetry
-from the gateway on the home LAN, preserves real gaps instead of inventing
-data, and keeps credentials and history on the Windows host computer.
+HelioSlate is a local solar dashboard for homeowners with a SunPower or
+SunStrong PVS6. A Windows PC collects readings from your gateway over the
+home network and stores your history locally.
 
-![Desktop overview with solar production, home use, grid flow and the past 24 hours](docs/images/v0.14.0-overview.jpg)
+**[Download HelioSlate for Windows](https://github.com/BeyondRandom/HelioSlate/releases/latest)** · [What’s new in 0.17.2](docs/releases/0.17.2.md) · [Installation](#windows-installation)
 
-[Download HelioSlate for Windows](https://github.com/BeyondRandom/HelioSlate/releases/latest) · [Release notes](docs/releases/0.14.0.md)
+[![Weather preview showing power pulses lighting up fog, clouds drifting above the solar array, snow and a thunderstorm](docs/images/v0.17.2-weather.webp)](https://github.com/BeyondRandom/HelioSlate/releases/download/v0.17.2/HelioSlate-Weather-0.17.2.mp4)
 
-_The dashboard screenshots in this guide use simulated readings, including a virtual battery._
+[Download the 15-second weather preview (MP4, 50 fps)](https://github.com/BeyondRandom/HelioSlate/releases/download/v0.17.2/HelioSlate-Weather-0.17.2.mp4)
+
+_The preview and screenshots use simulated readings and weather. The Panels example includes a virtual battery._
 
 > [!IMPORTANT]
 > HelioSlate is an independent open-source project. It is not affiliated with,
@@ -17,11 +18,24 @@ _The dashboard screenshots in this guide use simulated readings, including a vir
 
 ## What it provides
 
-Version 0.14.0 puts live power flow and a breakdown of the past 24 hours
-together on the Overview page. Follow the lines to see where solar power
-goes, or pause the animation while the readings keep updating. On a phone,
-use the bottom navigation to switch pages and touch a chart to inspect a
-reading. Charts also support keyboard controls.
+Follow the lights in **Energy flow** and **Grid exchange**. Gold shows
+solar power flowing to your home. Green shows surplus power going to the
+grid, and coral shows power coming in from the grid.
+
+Both scenes use the current conditions shown alongside the four-day forecast.
+Clouds drift with estimated winds at different heights. In fog, each pulse
+lights up the mist around the wire. Snow and ice illustrate local conditions.
+HelioSlate cannot measure snow on individual panels. The sky stays neutral
+when a current report is unavailable.
+
+![Overview with energy flow, past 24-hour totals, a production chart and local weather](docs/images/v0.17.2-overview.jpg)
+
+You can pause animations while readings keep updating. On a phone, use
+the bottom navigation to switch pages and touch a chart to inspect a reading.
+Charts also support keyboard controls.
+
+HelioSlate includes original Helio Arc lettering for headings,
+readings and controls. Both typefaces load from your HelioSlate host.
 
 - Live solar production, household consumption, import, and export flow.
 - Rolling day, week, month, and year history based only on observed intervals.
@@ -150,7 +164,7 @@ buckets are excluded instead of being allowed to create unstable ratios.
 
 ### On a phone
 
-<img src="docs/images/v0.14.0-mobile-overview.jpg" alt="Mobile Overview showing energy flow, the daily summary and bottom navigation" width="390">
+<img src="docs/images/v0.17.2-mobile-overview.jpg" alt="Mobile Overview showing energy flow, the daily summary and bottom navigation" width="390">
 
 ## Utility estimates
 
@@ -165,7 +179,7 @@ rate, the import rate and the simple average of the two rates. It shows how
 the rates affect the estimate. Actual earnings depend on how much energy
 went to the grid and the rates in effect at the time.
 
-![Grid page showing rates and lifetime energy value estimates](docs/images/v0.14.0-grid.jpg)
+![Grid exchange showing imported power in freezing fog, utility rates and lifetime estimates](docs/images/v0.17.2-grid.jpg)
 
 ## Optional household access
 
@@ -173,6 +187,20 @@ HelioSlate can use Tailscale Serve for the private read-only dashboard and
 Tailscale Funnel for a small public invitation helper. Solar data is never
 placed on the public helper. Recipients still need the host's Tailscale machine
 share and explicit approval inside HelioSlate.
+
+In **Household access → Household viewers**, the owner can refresh an
+approved viewer’s open dashboards or copy or email a fresh private link.
+For older installations, open the link on the phone and choose **Install
+app**. HelioSlate verifies the version with your PC before installation.
+On iPhone, leave **Open as Web App** enabled for a standalone window.
+
+If the Home Screen app cannot connect, open Tailscale from its own icon.
+Confirm the invited account is connected, then return to HelioSlate and
+tap **Reconnect**. The button checks the connection and household approval
+again. On an iPhone with an older shortcut, open the private address from
+**Overview → Family shortcut** in Safari to get the latest dashboard.
+If Safari works and the old icon still fails, add the working page to the
+Home Screen again. Keep the existing viewer approval.
 
 See [Private remote access](docs/private-remote-access.md) for the complete
 owner and recipient flow, security boundaries, and Tailscale limitations.

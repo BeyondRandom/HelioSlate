@@ -5,6 +5,7 @@ import type { HistorySample } from "../types";
 
 interface Props {
   history: HistorySample[];
+  status?: string;
 }
 
 type Field = "solar_w" | "home_w" | "grid_export_w";
@@ -64,7 +65,7 @@ function timeLabel(timestamp: number): string {
   }).format(new Date(timestamp));
 }
 
-export function MiniChart({ history }: Props) {
+export function MiniChart({ history, status }: Props) {
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null);
   const model = useMemo(() => {
     const now = new Date();
@@ -183,7 +184,7 @@ export function MiniChart({ history }: Props) {
             {activeY.export != null && <circle className="history-hover-dot export" cx={activeX} cy={activeY.export} r="4" />}
           </>}
         </svg>
-        {!model.samples.length && <div className="chart-empty">No live samples collected today</div>}
+        {!model.samples.length && <div className="chart-empty">{status || "No live samples collected today"}</div>}
       </div>
       <div className="chart-axis">
         {model.ticks.map((tick) => <span key={tick}>{timeLabel(tick)}</span>)}

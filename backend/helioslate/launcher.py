@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 def configure_logging() -> Path:
     log_path = default_data_dir() / "logs" / "helioslate.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    # Per-poll HTTP successes can grow into a multi-gigabyte log on an
+    # always-on host. Keep errors and warnings without recording every URL.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -58,10 +61,30 @@ def configure_logging() -> Path:
     return log_path
 
 
-def find_loopback_port() -> int:
+def find_loopback_port(preferred: int = 0) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        if 1024 <= preferred <= 65535:
+            try:
+                server.bind(("127.0.0.1", preferred))
+                return preferred
+            except OSError:
+                pass
         server.bind(("127.0.0.1", 0))
         return int(server.getsockname()[1])
+
+
+def previous_dashboard_port() -> int:
+    # Keep a Home Screen installation's origin stable after host upgrades,
+    # including an upgrade that stops the previous process without cleanup.
+    for filename in ("runtime.json", "dashboard-port.json"):
+        try:
+            payload = json.loads((default_data_dir() / filename).read_text(encoding="utf-8"))
+            port = int(payload["port"])
+            if 1024 <= port <= 65535:
+                return port
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return 0
 
 
 def acquire_single_instance() -> object | None:
@@ -241,10 +264,13 @@ def main() -> None:
     if mutex is None:
         open_existing_instance()
         return
-    port = find_loopback_port()
-    url = f"http://127.0.0.1:{port}/"
     config_store = ConfigStore()
     config = config_store.load()
+    preferred = previous_dashboard_port()
+    if preferred in {config.remote_portal_port, config.lan_port, ONBOARDING_LOCAL_PORT}:
+        preferred = 0
+    port = find_loopback_port(preferred)
+    url = f"http://127.0.0.1:{port}/"
     application = create_app(config_store=config_store)
     server = uvicorn.Server(
         uvicorn.Config(
@@ -378,6 +404,10 @@ def main() -> None:
             break
         time.sleep(0.1)
     runtime_file().parent.mkdir(parents=True, exist_ok=True)
+    if server.started:
+        (default_data_dir() / "dashboard-port.json").write_text(
+            json.dumps({"port": port}), encoding="utf-8"
+        )
     runtime_file().write_text(
         json.dumps(
             {

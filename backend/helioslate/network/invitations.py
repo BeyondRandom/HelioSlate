@@ -150,6 +150,43 @@ def send_invitation_email(
         subtype="png",
         filename="helioslate-invitation.png",
     )
+    _deliver_message(message, smtp_host, smtp_port, sender, password, use_tls)
+
+
+def dashboard_update_draft(recipient: str, url: str) -> dict[str, str]:
+    return {
+        "to": recipient,
+        "subject": "Open the latest HelioSlate dashboard",
+        "body": (
+            "Your household access is still approved. With Tailscale connected, "
+            "open this link in your browser (Safari on iPhone):\n\n"
+            f"{url}\n\n"
+            "If your old shortcut still opens an older version, use Install app "
+            "on the new page. On iPhone, choose Share > Add to Home Screen. "
+            "Check that the new icon works before removing the old one."
+        ),
+    }
+
+
+def send_dashboard_update(
+    *, smtp_host: str, smtp_port: int, sender: str, password: str, draft: dict[str, str]
+) -> None:
+    message = EmailMessage()
+    message["From"] = sender
+    message["To"] = draft["to"]
+    message["Subject"] = draft["subject"]
+    message.set_content(draft["body"])
+    _deliver_message(message, smtp_host, smtp_port, sender, password, True)
+
+
+def _deliver_message(
+    message: EmailMessage,
+    smtp_host: str,
+    smtp_port: int,
+    sender: str,
+    password: str,
+    use_tls: bool,
+) -> None:
     context = ssl.create_default_context()
     if smtp_port == 465:
         with smtplib.SMTP_SSL(smtp_host, smtp_port, context=context, timeout=20) as client:

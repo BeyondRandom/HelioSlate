@@ -2,6 +2,43 @@
 
 All notable changes to HelioSlate will be documented here.
 
+## 0.17.2 - 2026-12-28
+
+- Added weather to Grid exchange and updated Energy flow. Clouds follow estimated winds at covered altitudes. Fog and precipitation follow surface winds.
+- Added wet, icy, snowy and nighttime Grid renders, plus frosted surfaces on Overview. Light from power pulses scatters through passing fog on both pages.
+- Aligned weather readings and removed the incorrect nighttime forecast message. Forecasts remain visible after sunset.
+- Shared weather assets and cached cloud poses across both scenes. Idle cables stop repainting unless there is weather to show.
+
+## 0.17.1 - 2026-12-28
+
+- Show a loading screen while the first readings arrive and preload the artwork used on Overview and Grid. Keep the Overview scene ready between tabs.
+- Load the past 24 hours independently of longer reports. Share matching requests across dashboards and reserve capacity for quick reads when reports are busy.
+- Keep the last readings visible through a brief connection check failure. Retry automatically and continue to enforce access changes immediately.
+- Check the host version before installation, offer a permanent private `/install` link, and reuse the PC dashboard address across restarts when available.
+
+## 0.17.0 - 2026-12-28
+
+- Household owners can request a refresh on approved viewers’ dashboards, copy a fresh private link or email it. Email drafts work without setup. An optional sender supports direct delivery after confirmation.
+- Install app checks the version on the host. Home Screen launches keep their standalone window, check for updates and report the running version under Connected dashboards.
+- Grid exchange shows a 3D house and tower with animated power lines that follow live import and export.
+
+## 0.16.0 - 2026-12-28
+
+- The sky in Energy flow follows the current local report, including cloud cover, wind, fog, rain, snow and thunderstorms. Daylight and moonlight come from the weather report. Power readings still drive the cables.
+- If a private connection fails, tap Reconnect to retry access and load readings. HelioSlate checks again when you return from Tailscale and preserves existing household approvals.
+- Home Screen installations save the files needed to show the reconnect screen offline. Access checks and readings still require a live connection.
+
+## 0.15.1 - 2026-12-28
+
+- Helio Arc Display and Helio Arc Text give every dashboard page original lettering. Equal-width digits keep live values aligned.
+- The dashboard serves the fonts locally. No external font service or separate installation is required.
+
+## 0.15.0 - 2026-12-28
+
+- Overview now shows a miniature solar array, home and grid tower in daylight or moonlight. Moving lights follow live power levels and reverse when the home draws power from the grid.
+- Current weather and the forecast use animated 3D illustrations. Rain falls smoothly, lightning disappears between strikes, and fog and freezing fog have distinct scenes.
+- Pause animations freezes both scenes while readings continue to update. The illustrations also respect the device's reduced motion setting.
+
 ## 0.14.0 - 2026-12-26
 
 - Redesigned all six dashboard pages, setup, install help and the private

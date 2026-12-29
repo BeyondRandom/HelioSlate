@@ -1,0 +1,14 @@
+.private-network-card .reconnect-button, .remote-gate-card .reconnect-button {
+  min-height: 52px;
+  font-size: 1rem;
+  padding-block: 10px;
+}
+.private-network-help a { color: var(--home); text-underline-offset: .16em; }
+.private-network-auto { line-height: 1.45; }
+.private-network-screen, .remote-gate { min-height: 100svh; }
+@media (max-width: 560px) {
+  .private-network-card .brand-mark { margin-bottom: 16px; }
+  .private-network-card .private-network-lead { font-size: 1rem; }
+  .private-network-card .private-network-actions { margin-top: 20px; }
+  .private-network-card .private-network-help { padding-top: 16px; margin: 18px 0 0; }
+}

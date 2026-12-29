@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { api } from "../api";
 import type { WeatherLocationSearchResult, WeatherResponse } from "../types";
+import { SunIcon } from "./Icons";
 import { WeatherIllustration } from "./WeatherIllustration";
 
 function rounded(value: number | null | undefined, suffix = ""): string {
@@ -25,15 +26,18 @@ function dayName(value: string): string {
   return new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(date);
 }
 
-function solarOutlook(weather: WeatherResponse): string {
-  const current = weather.current;
-  if (!current) return "Solar outlook unavailable";
-  if (!current.is_day) return "The sun is down; the forecast resumes with daylight.";
-  const radiation = current.shortwave_radiation_w_m2 ?? 0;
-  const clouds = current.cloud_cover_percent ?? 100;
-  if (radiation >= 600 && clouds <= 35) return "Strong solar conditions right now";
-  if (radiation >= 300 && clouds <= 70) return "Moderate solar conditions right now";
-  return "Limited solar conditions right now";
+function weatherHeading(location?: string) {
+  const place = location?.trim();
+  return !place || /^home( weather)?$/i.test(place) ? "Weather at home" : `Weather in ${place}`;
+}
+
+function sunlightLabel({ current, stale }: WeatherResponse) {
+  if (!current?.is_day || stale) return "Sunlight";
+  const { shortwave_radiation_w_m2: radiation, cloud_cover_percent: clouds } = current;
+  if (radiation == null || clouds == null) return "Sunlight";
+  if (radiation >= 600 && clouds <= 35) return "Strong solar conditions";
+  if (radiation >= 300 && clouds <= 70) return "Moderate solar conditions";
+  return "Limited solar conditions";
 }
 
 export function WeatherCard({
@@ -92,7 +96,7 @@ export function WeatherCard({
       <section className="weather-card weather-unavailable glass-card">
         <div className="weather-setup-art"><WeatherIllustration condition="unavailable" /></div>
         <div className="weather-setup-copy weather-unavailable-copy">
-          <p className="eyebrow">Weather at {weather.location_label || "Home"}</p>
+          <p className="eyebrow">{weatherHeading(weather.location_label)}</p>
           <h2>Weather is taking a cloud break</h2>
           <p>{weather.message || "Current conditions could not be reached."} HelioSlate will try again automatically.</p>
           <p className="weather-unavailable-detail">Solar monitoring and history collection are still running normally.</p>
@@ -133,25 +137,32 @@ export function WeatherCard({
 
   const current = weather.current;
   return (
-    <section className="weather-card glass-card">
+    <section className={`weather-card glass-card${current.is_day ? "" : " weather-night"}`}>
       <div className="weather-now-art"><WeatherIllustration condition={current.condition_key} isDay={current.is_day} /></div>
       <div className="weather-now">
-        <div><p className="eyebrow">Weather at {weather.location_label}</p><h2>{current.condition_label}</h2></div>
-        <strong className="weather-temperature">{rounded(current.temperature_f, "°")}</strong>
-        <p className="weather-solar-outlook">{solarOutlook(weather)}</p>
-        <div className="weather-facts">
-          <span><small>Feels like</small><strong>{rounded(current.apparent_temperature_f, "°")}</strong></span>
-          <span><small>Cloud cover</small><strong>{rounded(current.cloud_cover_percent, "%")}</strong></span>
-          <span><small>Humidity</small><strong>{rounded(current.humidity_percent, "%")}</strong></span>
-          <span><small>Wind</small><strong>{rounded(current.wind_mph, " mph")}</strong></span>
-          <span className="weather-sunlight"><small>Sunlight</small><strong>{rounded(current.shortwave_radiation_w_m2, " W/m²")}</strong></span>
+        <div><p className="eyebrow">{weatherHeading(weather.location_label)}</p>
+          <h2>{current.condition_key === "rime-fog" ? "Freezing fog" : current.condition_label}</h2>
         </div>
+        <strong className="weather-temperature">{rounded(current.temperature_f, "°")}</strong>
+        {current.condition_key === "rime-fog" && (
+          <p className="weather-frost-note">Freezing fog can coat branches in a layer of ice called rime.</p>
+        )}
+        <dl className="weather-facts">
+          <div><dt>Feels like</dt><dd>{rounded(current.apparent_temperature_f, "°")}</dd></div>
+          <div><dt>Cloud cover</dt><dd>{rounded(current.cloud_cover_percent, "%")}</dd></div>
+          <div><dt>Humidity</dt><dd>{rounded(current.humidity_percent, "%")}</dd></div>
+          <div><dt>Wind</dt><dd>{rounded(current.wind_mph, " mph")}</dd></div>
+          <div className="weather-sunlight">
+            <dt><SunIcon width={16} height={16} />{sunlightLabel(weather)}</dt>
+            <dd>{rounded(current.shortwave_radiation_w_m2, " W/m²")}</dd>
+          </div>
+        </dl>
         {weather.stale && <p className="weather-stale">Cached weather · updated {updatedAgo(weather.fetched_at)}</p>}
       </div>
       <div className="weather-forecast" aria-label="Four day weather forecast">
         {(weather.daily ?? []).map((day) => <article key={day.date}>
           <strong>{dayName(day.date)}</strong>
-          <WeatherIllustration condition={day.condition_key} />
+          <WeatherIllustration condition={day.condition_key} compact />
           <span>{rounded(day.temp_max_f, "°")} <small>{rounded(day.temp_min_f, "°")}</small></span>
           <small>{rounded(day.precip_probability_percent, "%")} precip.</small>
         </article>)}

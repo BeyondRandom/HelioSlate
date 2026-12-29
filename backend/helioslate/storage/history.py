@@ -12,6 +12,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from helioslate.domain.models import Device, Freshness, Snapshot
 
+ONE_MINUTE = timedelta(minutes=1)
+ENERGY_KEYS = ("solar_kwh", "home_kwh", "grid_import_kwh", "grid_export_kwh")
+COVERAGE_KEYS = tuple(key.replace("_kwh", "_coverage_seconds") for key in ENERGY_KEYS)
+
 MIN_COMPARABLE_PANEL_MEDIAN_W = 10.0
 PANEL_PERFORMANCE_BUCKET_SECONDS = {
     "day": 15 * 60,
@@ -232,7 +236,10 @@ class HistoryStore:
             samples = list(
                 session.scalars(
                     select(PanelMinuteSample)
-                    .where(PanelMinuteSample.timestamp >= start)
+                    .where(
+                        PanelMinuteSample.panel_id.in_(select(PanelInventory.id)),
+                        PanelMinuteSample.timestamp >= start,
+                    )
                     .order_by(PanelMinuteSample.timestamp, PanelMinuteSample.panel_id)
                 ).all()
             )
@@ -317,6 +324,8 @@ class HistoryStore:
         ) -> None:
             if not group:
                 return
+            at = group[0][2]
+            bucket_index = int((at - range_start_utc).total_seconds()) // bucket_seconds
             median_w = float(median([power_w for _, power_w, _ in group]))
             for panel_id, raw_power_w, timestamp in group:
                 power_w = max(0.0, raw_power_w)
@@ -329,24 +338,20 @@ class HistoryStore:
                     )
                 if timestamp < range_start_utc:
                     continue
-                observed_local = timestamp.astimezone()
-                bucket_index, bucket_start = history_bucket(
-                    period,
-                    observed_local,
-                    start_local,
-                    bucket_seconds,
-                )
-                bucket = buckets_by_panel.setdefault(panel_id, {}).setdefault(
-                    bucket_index,
-                    {
+                panel_buckets = buckets_by_panel.setdefault(panel_id, {})
+                if bucket_index not in panel_buckets:
+                    bucket_start = history_bucket_start(
+                        period, start_local, bucket_seconds, bucket_index
+                    )
+                    panel_buckets[bucket_index] = {
                         "timestamp": bucket_start.isoformat(),
                         "panel_wh": 0.0,
                         "comparable_panel_wh": 0.0,
                         "median_wh": 0.0,
                         "sample_minutes": 0,
                         "comparison_minutes": 0,
-                    },
-                )
+                    }
+                bucket = panel_buckets[bucket_index]
                 bucket["panel_wh"] = float(bucket["panel_wh"]) + (power_w / 60)
                 bucket["sample_minutes"] = int(bucket["sample_minutes"]) + 1
                 if median_w >= MIN_COMPARABLE_PANEL_MEDIAN_W:
@@ -367,8 +372,13 @@ class HistoryStore:
                 ).all()
             )
             statement = (
-                select(PanelMinuteSample)
+                select(
+                    PanelMinuteSample.panel_id,
+                    PanelMinuteSample.timestamp,
+                    PanelMinuteSample.power_w,
+                )
                 .where(
+                    PanelMinuteSample.panel_id.in_(select(PanelInventory.id)),
                     PanelMinuteSample.timestamp >= query_start,
                     PanelMinuteSample.timestamp <= end_utc,
                 )
@@ -379,12 +389,12 @@ class HistoryStore:
             )
             timestamp_group: list[tuple[str, float, datetime]] = []
             current_timestamp: datetime | None = None
-            for sample in session.scalars(statement).yield_per(5000):
-                timestamp = normalize_utc(sample.timestamp)
+            for panel_id, at, power in session.execute(statement).yield_per(5000):
+                timestamp = normalize_utc(at)
                 if current_timestamp is not None and timestamp != current_timestamp:
                     record_timestamp_group(timestamp_group)
                     timestamp_group = []
-                timestamp_group.append((sample.panel_id, sample.power_w, timestamp))
+                timestamp_group.append((panel_id, power, timestamp))
                 current_timestamp = timestamp
             record_timestamp_group(timestamp_group)
 
@@ -502,92 +512,93 @@ class HistoryStore:
             ),
         }
 
-    def ledger(self) -> dict[str, object]:
-        now_local = datetime.now().astimezone()
-        starts = period_starts(now_local)
-        earliest = min(starts.values()).astimezone(UTC)
-        statement = (
-            select(MinuteSample)
-            .where(
-                MinuteSample.timestamp >= earliest,
-                MinuteSample.timestamp <= now_local.astimezone(UTC),
-            )
-            .order_by(MinuteSample.timestamp)
+    def _measured_minutes(self, start: datetime, end: datetime):
+        """Stream the indexed UTC range, keeping only one row of lookahead."""
+        # SQLAlchemy stores these instants as UTC, without the offset. Reading
+        # the raw columns avoids constructing a tracked object for every minute.
+        bounds = tuple(
+            t.astimezone(UTC).replace(tzinfo=None).isoformat(" ", timespec="microseconds")
+            for t in (start, end)
         )
-        with Session(self.engine) as session:
-            samples = session.scalars(statement).all()
+        with self.engine.connect() as connection:
+            result = connection.exec_driver_sql(
+                "SELECT timestamp, solar_w, home_w, grid_import_w, grid_export_w, "
+                "sample_count, first_observed_at, last_observed_at FROM minute_samples "
+                "WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp",
+                bounds,
+            )
+            previous = None
+            for stamp, solar, home, bought, sold, count, first, last in result:
+                minute = datetime.fromisoformat(stamp)
+                if previous is not None:
+                    at, watts, n, left, right = previous
+                    seconds = (
+                        60.0 if minute - at == ONE_MINUTE else _interval(n, left, right)
+                    )
+                    yield at, seconds, watts
+                previous = minute, (solar, home, bought, sold), count, first, last
+            if previous is not None:
+                at, watts, n, left, right = previous
+                yield at, _interval(n, left, right), watts
 
-        periods: dict[str, dict[str, float | str | int]] = {}
-        for name, start_local in starts.items():
-            start_utc = start_local.astimezone(UTC)
-            selected = [
-                sample
-                for sample in samples
-                if normalize_utc(sample.timestamp) >= start_utc
-            ]
-            periods[name] = summarize(selected, start_local, now_local)
-        return {
-            "generated_at": now_local.isoformat(),
-            "periods": periods,
-        }
+    def ledger(self, period: str | None = None) -> dict[str, object]:
+        now = datetime.now().astimezone()
+        starts = period_starts(now)
+        if period is not None:
+            starts = {period: starts[period]}
+        # Rolling ranges are nested. Accumulate disjoint slices once, in time
+        # order, then combine them from the shortest window to the longest.
+        edges = [t.astimezone(UTC).replace(tzinfo=None) for t in reversed(starts.values())]
+        slices = [[0.0] * 6 for _ in edges]
+        index = 0
+        for at, seconds, watts in self._measured_minutes(min(starts.values()), now):
+            while index + 1 < len(edges) and at >= edges[index + 1]:
+                index += 1
+            totals = slices[index]
+            for i, value in enumerate(watts):
+                if value is not None and value > 0:
+                    totals[i] += value * seconds / 3_600_000
+            totals[4] += seconds
+            totals[5] += 1
+
+        periods = {}
+        running = [0.0] * 6
+        for (name, start), values in zip(starts.items(), reversed(slices), strict=True):
+            running = [a + b for a, b in zip(running, values, strict=True)]
+            periods[name] = {
+                "start": start.isoformat(),
+                "end": now.isoformat(),
+                **dict(zip(ENERGY_KEYS, running[:4], strict=True)),
+                "coverage_seconds": round(running[4]),
+                "elapsed_seconds": round((now - start).total_seconds()),
+                "sample_minutes": int(running[5]),
+            }
+        return {"generated_at": now.isoformat(), "periods": periods}
 
     def series(self, period: str) -> dict[str, object]:
         now_local = datetime.now().astimezone().replace(second=0, microsecond=0)
         start_local = history_start(period, now_local)
-        statement = (
-            select(MinuteSample)
-            .where(
-                MinuteSample.timestamp >= start_local.astimezone(UTC),
-                MinuteSample.timestamp <= now_local.astimezone(UTC),
-            )
-            .order_by(MinuteSample.timestamp)
-        )
-        with Session(self.engine) as session:
-            samples = list(session.scalars(statement).all())
-
+        start_utc = start_local.astimezone(UTC).replace(tzinfo=None)
         bucket_seconds = history_bucket_seconds(period)
         buckets: dict[int, dict[str, float | str | bool]] = {}
-        fields = {
-            "solar_kwh": "solar_w",
-            "home_kwh": "home_w",
-            "grid_import_kwh": "grid_import_w",
-            "grid_export_kwh": "grid_export_w",
-        }
-        for index, sample in enumerate(samples):
-            observed_local = normalize_utc(sample.timestamp).astimezone()
-            bucket_index, bucket_start = history_bucket(
-                period,
-                observed_local,
-                start_local,
-                bucket_seconds,
-            )
-            bucket = buckets.setdefault(
-                bucket_index,
-                {
-                    "timestamp": bucket_start.isoformat(),
-                    "solar_kwh": 0.0,
-                    "home_kwh": 0.0,
-                    "grid_import_kwh": 0.0,
-                    "grid_export_kwh": 0.0,
+        for at, seconds, watts in self._measured_minutes(start_local, now_local):
+            index = int((at - start_utc).total_seconds()) // bucket_seconds
+            if index not in buckets:
+                start = history_bucket_start(period, start_local, bucket_seconds, index)
+                buckets[index] = {
+                    "timestamp": start.isoformat(),
                     "coverage_seconds": 0.0,
-                    "solar_coverage_seconds": 0.0,
-                    "home_coverage_seconds": 0.0,
-                    "grid_import_coverage_seconds": 0.0,
-                    "grid_export_coverage_seconds": 0.0,
-                    "is_partial": False,
-                },
-            )
-            seconds = summarized_coverage_seconds(samples, index)
+                    **dict.fromkeys(ENERGY_KEYS, 0.0),
+                    **dict.fromkeys(COVERAGE_KEYS, 0.0),
+                }
+            bucket = buckets[index]
             bucket["coverage_seconds"] = float(bucket["coverage_seconds"]) + seconds
-            for output, field in fields.items():
-                watts = getattr(sample, field)
-                if watts is not None:
-                    coverage_field = output.replace("_kwh", "_coverage_seconds")
-                    bucket[coverage_field] = float(bucket[coverage_field]) + seconds
-                    bucket[output] = (
-                        float(bucket[output])
-                        + (max(0.0, watts) * seconds / 3_600_000)
-                    )
+            for i, value in enumerate(watts):
+                if value is not None:
+                    field = COVERAGE_KEYS[i]
+                    bucket[field] = float(bucket[field]) + seconds
+                    output = ENERGY_KEYS[i]
+                    bucket[output] = float(bucket[output]) + max(0.0, value) * seconds / 3_600_000
 
         points: list[dict[str, float | str | bool | None]] = []
         for bucket_index in sorted(buckets):
@@ -602,8 +613,7 @@ class HistoryStore:
                 bucket_start + timedelta(seconds=bucket_seconds) > now_local
             )
             point: dict[str, float | str | bool | None] = dict(bucket)
-            for output in fields:
-                coverage_field = output.replace("_kwh", "_coverage_seconds")
+            for output, coverage_field in zip(ENERGY_KEYS, COVERAGE_KEYS, strict=True):
                 if float(bucket[coverage_field]) <= 0:
                     point[output] = None
             points.append(point)
@@ -887,65 +897,18 @@ def csv_number(row: object, field: str) -> str:
 
 
 def coverage_seconds(sample: MinuteSample) -> float:
-    if sample.first_observed_at is not None and sample.last_observed_at is not None:
-        first = normalize_utc(sample.first_observed_at)
-        last = normalize_utc(sample.last_observed_at)
-        elapsed = (last - first).total_seconds()
+    return _interval(sample.sample_count, sample.first_observed_at, sample.last_observed_at)
+
+
+def _interval(
+    count: int, first: datetime | str | None, last: datetime | str | None
+) -> float:
+    if first and last:
+        start = datetime.fromisoformat(first) if isinstance(first, str) else first
+        end = datetime.fromisoformat(last) if isinstance(last, str) else last
+        elapsed = (normalize_utc(end) - normalize_utc(start)).total_seconds()
         if elapsed > 0:
             return min(60.0, elapsed)
-    # Pre-0.1.2 rows retain their real sample count. Six ten-second polls cover
-    # roughly fifty observed seconds; no unobserved remainder is filled.
-    return min(60.0, max(0.0, (sample.sample_count - 1) * 10.0))
-
-
-def summarize(
-    samples: list[MinuteSample],
-    start_local: datetime,
-    end_local: datetime,
-) -> dict[str, float | str | int]:
-    totals = {
-        "solar_kwh": 0.0,
-        "home_kwh": 0.0,
-        "grid_import_kwh": 0.0,
-        "grid_export_kwh": 0.0,
-    }
-    fields = {
-        "solar_kwh": "solar_w",
-        "home_kwh": "home_w",
-        "grid_import_kwh": "grid_import_w",
-        "grid_export_kwh": "grid_export_w",
-    }
-    observed = 0.0
-    for index, sample in enumerate(samples):
-        seconds = summarized_coverage_seconds(samples, index)
-        observed += seconds
-        for output, field in fields.items():
-            watts = getattr(sample, field)
-            if watts is not None:
-                totals[output] += max(0.0, watts) * seconds / 3_600_000
-    elapsed = max(0.0, (end_local - start_local).total_seconds())
-    return {
-        "start": start_local.isoformat(),
-        "end": end_local.isoformat(),
-        **totals,
-        "coverage_seconds": round(observed),
-        "elapsed_seconds": round(elapsed),
-        "sample_minutes": len(samples),
-    }
-
-
-def summarized_coverage_seconds(
-    samples: list[MinuteSample],
-    index: int,
-) -> float:
-    sample = samples[index]
-    internal = coverage_seconds(sample)
-    if index + 1 >= len(samples):
-        return internal
-    current_minute = normalize_utc(sample.timestamp)
-    next_minute = normalize_utc(samples[index + 1].timestamp)
-    if next_minute - current_minute == timedelta(minutes=1):
-        # Consecutive buckets prove collection crossed this minute boundary.
-        # The bucket average represents that continuously observed minute.
-        return 60.0
-    return internal
+    # Early rows retain their real sample count. Six ten-second polls prove
+    # fifty seconds. Never fill the unobserved remainder.
+    return min(60.0, max(0.0, (count - 1) * 10.0))

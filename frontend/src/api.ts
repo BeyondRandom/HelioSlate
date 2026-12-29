@@ -1,6 +1,16 @@
 import type { HistoryCollectionSummary, HistoryLedger, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, OnboardingFunnelStatus, PanelHistory, PanelPerformanceSeries, RemoteAccessStatus, RemoteSession, SetupStatus, Snapshot, TariffSettings, WeatherLocationSearchResult, WeatherResponse } from "./types";
 
+import { isInstalledApp } from "./viewerUpdates";
+import packageInfo from "../package.json";
+
 let dashboardRegistration: { id: string; label: string } | null = null;
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
 
 export class PrivateNetworkUnavailableError extends Error {
   constructor() {
@@ -46,7 +56,8 @@ function currentDashboardRegistration(): { id: string; label: string } {
         : /Safari/i.test(agent)
           ? "Safari"
           : "browser";
-  dashboardRegistration = { id, label: `${device} - ${browser}` };
+  const surface = isInstalledApp() ? "Home Screen app" : browser;
+  dashboardRegistration = { id, label: `${device} - ${surface} - v${packageInfo.version}` };
   return dashboardRegistration;
 }
 
@@ -68,15 +79,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(body?.detail ?? `Request failed (${response.status})`);
+    throw new ApiError(response.status, body?.detail ?? `Request failed (${response.status})`);
   }
   return response.json() as Promise<T>;
 }
 
 export const api = {
-  remoteSession: () => {
+  remoteSession: (signal?: AbortSignal) => {
     const dashboard = currentDashboardRegistration();
     return request<RemoteSession>("/api/v1/remote/session", {
+      signal,
+      cache: "no-store",
       headers: {
         "X-HelioSlate-Device-Id": dashboard.id,
         "X-HelioSlate-Device-Label": dashboard.label,
@@ -101,16 +114,19 @@ export const api = {
     request<{ enabled: false; restart_required: boolean }>("/api/v1/remote/disable", {
       method: "POST",
     }),
-  snapshot: () => request<Snapshot>("/api/v1/snapshot"),
+  snapshot: (signal?: AbortSignal) => request<Snapshot>("/api/v1/snapshot", { signal, cache: "no-store" }),
   refresh: () => request<Snapshot>("/api/v1/refresh", { method: "POST" }),
-  history: () => request<HistorySample[]>("/api/v1/history?hours=24"),
-  historySummary: () => request<HistoryCollectionSummary>("/api/v1/history/summary"),
-  historySeries: (period: HistoryRange) =>
-    request<HistorySeries>(`/api/v1/history/series?period=${period}`),
-  panelHistory: () => request<PanelHistory>("/api/v1/panels?hours=24"),
+  history: (signal?: AbortSignal) => request<HistorySample[]>("/api/v1/history?hours=24", { signal }),
+  historySummary: (signal?: AbortSignal) => request<HistoryCollectionSummary>("/api/v1/history/summary", { signal }),
+  historySeries: (period: HistoryRange, signal?: AbortSignal) =>
+    request<HistorySeries>(`/api/v1/history/series?period=${period}`, { signal }),
+  panelHistory: (signal?: AbortSignal) => request<PanelHistory>("/api/v1/panels?hours=24", { signal }),
   panelPerformance: (period: HistoryRange) =>
     request<PanelPerformanceSeries>(`/api/v1/panels/series?period=${period}`),
-  ledger: () => request<HistoryLedger>("/api/v1/history/ledger"),
+  dayLedger: (signal?: AbortSignal) => request<Pick<HistoryLedger, "generated_at"> & {
+    periods: Pick<HistoryLedger["periods"], "day">;
+  }>("/api/v1/history/ledger?period=day", { signal }),
+  ledger: (signal?: AbortSignal) => request<HistoryLedger>("/api/v1/history/ledger", { signal }),
   tariff: () => request<TariffSettings>("/api/v1/settings/tariff"),
   saveTariff: (exportCreditPerKwh: number | null, importCostPerKwh: number | null) =>
     request<TariffSettings>("/api/v1/settings/tariff", {
@@ -120,7 +136,7 @@ export const api = {
         import_cost_per_kwh: importCostPerKwh,
       }),
     }),
-  weather: () => request<WeatherResponse>("/api/v1/weather"),
+  weather: (signal?: AbortSignal) => request<WeatherResponse>("/api/v1/weather", { signal }),
   searchWeatherLocations: (query: string) =>
     request<WeatherLocationSearchResult[]>(`/api/v1/weather/search?q=${encodeURIComponent(query)}`),
   saveWeatherLocation: (latitude: number, longitude: number, label: string) =>
@@ -164,7 +180,7 @@ export const api = {
     request<{ pairing_code: string; expires_at: string }>("/api/v1/pairing/code", {
       method: "POST",
     }),
-  householdAccess: () => request<HouseholdAccess>("/api/v1/household/access"),
+  householdAccess: (signal?: AbortSignal) => request<HouseholdAccess>("/api/v1/household/access", { signal }),
   renameHousehold: (householdName: string) =>
     request<{ household_name: string }>("/api/v1/household/name", {
       method: "PATCH",
@@ -249,6 +265,16 @@ export const api = {
     request<{ status: "denied" }>(`/api/v1/household/requests/${requestId}/deny`, {
       method: "POST",
     }),
+  requestViewerUpdate: (memberId: string, action: "refresh" | "email", linkId?: string) =>
+    request<{ sent?: boolean; requested?: boolean }>(
+      `/api/v1/household/members/${encodeURIComponent(memberId)}/update`,
+      { method: "POST", body: JSON.stringify({ action, link_id: linkId }) },
+    ),
+  viewerUpdateLink: (memberId: string) =>
+    request<{ url: string; link_id: string; draft: { to: string; subject: string; body: string } | null }>(
+      `/api/v1/household/members/${encodeURIComponent(memberId)}/update`,
+      { method: "POST", body: JSON.stringify({ action: "link" }) },
+    ),
   revokeHouseholdMember: (clientId: string) =>
     request<{ revoked: true; network_revoked?: boolean; network_review_required?: boolean }>(`/api/v1/household/members/${clientId}`, {
       method: "DELETE",

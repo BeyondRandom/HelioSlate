@@ -1,0 +1,106 @@
+/* Original Helio Arc lettering, bundled for local and remote dashboards. */
+@font-face {
+  font-family: "Helio Arc Display";
+  src: url("./assets/type/helio-arc-display-bold.woff2") format("woff2");
+  font-weight: 720;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Helio Arc Display";
+  src: url("./assets/type/helio-arc-display-semibold.woff2") format("woff2");
+  font-weight: 650;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Helio Arc Text";
+  src: url("./assets/type/helio-arc-text-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Helio Arc Text";
+  src: url("./assets/type/helio-arc-text-medium.woff2") format("woff2");
+  font-weight: 550;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Helio Arc Text";
+  src: url("./assets/type/helio-arc-text-semibold.woff2") format("woff2");
+  font-weight: 650;
+  font-display: swap;
+}
+
+:root {
+  --type-display: "Helio Arc Display", var(--type-text);
+  font-kerning: normal;
+}
+
+button, input, select, textarea { font-family: inherit; }
+
+h1, h2, h3, .brand > span:last-child {
+  font-family: var(--type-display);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+h1, .remote-gate-card h1, .brand > span:last-child {
+  font-weight: 720;
+  letter-spacing: -.018em;
+  line-height: 1.16;
+}
+
+h2, h3, .weather-now h2, .setup-content h2, .collection-summary-copy h2 {
+  font-weight: 650;
+  letter-spacing: -.013em;
+}
+
+.brand small {
+  font-family: var(--type-text);
+  font-size: .58rem;
+  letter-spacing: .035em;
+  margin-top: 4px;
+}
+
+.brand-version { font-size: inherit; letter-spacing: .015em; }
+.sidebar nav button.active { font-weight: 650; }
+.sidebar nav button:has(.nav-count) { gap: 7px; padding-inline: 9px; }
+.mobile-nav button, .today-metrics small, .direct-use { font-weight: 550; }
+
+.eyebrow, .status-pill, .weather-forecast article > strong {
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.flow-values strong, .today-metrics strong, .weather-temperature,
+.grid-reading strong, .lifetime-value-scenario strong, .health-metric-card strong,
+.metric-card > strong, .panel-live-reading > strong, .vital-card > strong,
+.lifetime-value-row > strong, .lifetime-value-heading strong, .collection-summary-exact strong {
+  font-family: var(--type-display);
+  font-weight: 650;
+  letter-spacing: -.022em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Long annual totals can put the unit on a second line without clipping digits. */
+.metric-card > strong, .today-metrics strong, .credit-estimate-grid strong {
+  overflow-wrap: anywhere;
+}
+.history-summary-strip .metric-card, .today-metrics > span { container-type: inline-size; }
+.history-summary-strip .metric-card > strong { font-size: clamp(16px, 16cqi, 32px); }
+.today-metrics strong { font-size: clamp(15px, 15cqi, 23px); }
+
+.panel-history-graph text, .panel-history-axis, .panel-time-axis,
+.yield-meter-heading strong, .yield-scale {
+  font-family: var(--type-text);
+}
+
+@media (max-width: 640px) {
+  .flow-values strong { font-size: clamp(15px, 4.65vw, 23px); }
+  .today-metrics strong { font-size: clamp(15px, 15cqi, 19px); }
+  .history-summary-strip .metric-card > strong { font-size: clamp(15px, 14cqi, 24px); }
+  .mobile-nav button { font-size: clamp(9px, 2.8vw, 12px); }
+}

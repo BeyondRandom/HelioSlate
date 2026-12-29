@@ -29,7 +29,7 @@ const performanceCache = new Map<HistoryRange, {
   fetchedAt: number;
 }>();
 const performanceRequests = new Map<HistoryRange, Promise<PanelPerformanceSeries>>();
-let rememberedRange: HistoryRange = "month";
+let rememberedRange: HistoryRange = "day";
 const performanceSessionKey = "helioslate:panel-performance-cache:v1";
 const performanceSessionMaxAgeMs = 24 * 60 * 60 * 1000;
 let sessionCacheHydrated = false;
@@ -140,28 +140,8 @@ export function FleetHealthDashboard({ showDevices = false }: Props) {
     };
   }, [range]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const warmOtherRanges = async () => {
-      for (const candidate of ranges) {
-        if (cancelled || candidate === range) continue;
-        const cached = getCachedPerformance(candidate);
-        if (cached && Date.now() - cached.fetchedAt < refreshAfterMs[candidate]) continue;
-        try {
-          await requestPerformance(candidate);
-        } catch {
-          // Cache warming is optional and never interrupts the active view.
-        }
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 150));
-      }
-    };
-
-    const timer = window.setTimeout(() => { void warmOtherRanges(); }, 900);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [range]);
+  // Only compute ranges the user asks for. A year of panel observations
+  // can contain millions of rows. Preserve each requested range for revisits.
 
   const selectRange = (nextRange: HistoryRange) => {
     rememberedRange = nextRange;

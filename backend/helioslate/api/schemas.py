@@ -71,6 +71,12 @@ class TailscaleOAuthIntegrationRequest(BaseModel):
     client_secret: str = Field(min_length=20, max_length=4096)
 
 
+class ViewerUpdateRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    action: Literal["refresh", "link", "email"]
+    link_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+
+
 class EmailIntegrationRequest(BaseModel):
     smtp_host: str = Field(min_length=3, max_length=255)
     smtp_port: int = Field(default=587, ge=1, le=65535)

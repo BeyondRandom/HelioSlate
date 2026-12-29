@@ -2,6 +2,8 @@
   "name": "HelioSlate",
   "short_name": "HelioSlate",
   "description": "Private, shared solar monitoring for your household.",
+  "id": "/",
+  "scope": "/",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b111b",

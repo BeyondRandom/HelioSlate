@@ -1,19 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { chartControls } from "./chartControls";
-import { energy, gridReading, power } from "./readings";
+import { energy, gridReading, isCurrent, power } from "./readings";
 import packageInfo from "../package.json";
-import { api, PrivateNetworkUnavailableError } from "./api";
+import { api } from "./api";
+import { useHouseholdConnection, type ConnectionFailure } from "./useHouseholdConnection";
+import "./components/reconnect.css";
+import { ViewerUpdates, UpdateNotice } from "./components/ViewerUpdates";
+import { openMailDraft, type EmailDraft } from "./emailDraft";
+import { isInstalledApp } from "./viewerUpdates";
+import { prepareBackdrop, prepareScene } from "./startup";
+import { useReadings } from "./useReadings";
 import { GridIcon, HomeIcon, HistoryIcon, HouseholdIcon, InstallIcon, OverviewIcon, PanelsIcon, SunIcon, SystemIcon } from "./components/Icons";
 import { HistoryChart } from "./components/HistoryChart";
+import { GridScene } from "./components/GridScene";
 import { FleetHealthDashboard } from "./components/FleetHealthDashboard";
 import { MiniChart } from "./components/MiniChart";
 import { PowerFlow } from "./components/PowerFlow";
 import { SetupDialog } from "./components/SetupDialog";
 import { WeatherCard } from "./components/WeatherCard";
+import { MotionPaused } from "./components/sceneMotion";
 import type { Device, HistoryCollectionSummary, HistoryLedger, HistoryPeriod, HistoryRange, HistorySample, HistorySeries, HouseholdAccess, NodeStatus, PanelHistory, RemoteSession, Snapshot, TariffSettings, WeatherResponse } from "./types";
 
 type Page = "overview" | "history" | "grid" | "panels" | "household" | "system";
-type EmailDraft = { to: string; subject: string; body: string; mailtoUrl: string };
+
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -28,18 +37,11 @@ const navigation: { page: Page; label: string; icon: typeof OverviewIcon }[] = [
   { page: "system", label: "System", icon: SystemIcon },
 ];
 
-const PRIVATE_NETWORK_RETRY_LIMIT = 10;
-const PRIVATE_NETWORK_RETRY_DELAY_MS = 5_000;
-
 function isIOSDevice(): boolean {
   return /iPhone|iPad|iPod/i.test(navigator.userAgent)
     || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 }
 
-function isInstalledApp(): boolean {
-  return window.matchMedia("(display-mode: standalone)").matches
-    || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-}
 
 function collectionDuration(minutes: number): string {
   if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
@@ -89,29 +91,29 @@ function timeAgo(value: string | null): string {
   return `${Math.round(seconds / 60)}m ago`;
 }
 
+function LaunchScreen({ status }: { status: string }) {
+  return (
+    <main className="launch-screen">
+      <div className="launch-sun" aria-hidden="true" />
+      <strong>HelioSlate</strong>
+      <span role="status">{status}</span>
+      <div className="launch-track" aria-hidden="true" />
+    </main>
+  );
+}
+
+const loadDay = (signal: AbortSignal) => api.historySeries("day", signal);
+const loadWeek = (signal: AbortSignal) => api.historySeries("week", signal);
+const loadMonth = (signal: AbortSignal) => api.historySeries("month", signal);
+const loadYear = (signal: AbortSignal) => api.historySeries("year", signal);
+
 export default function App() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [history, setHistory] = useState<HistorySample[]>([]);
-  const [historySummary, setHistorySummary] = useState<HistoryCollectionSummary | null>(null);
-  const [ledger, setLedger] = useState<HistoryLedger | null>(null);
-  const [tariff, setTariff] = useState<TariffSettings>({
-    export_credit_per_kwh: null,
-    import_cost_per_kwh: null,
-  });
-  const [nodeStatus, setNodeStatus] = useState<NodeStatus | null>(null);
-  const [panelHistory, setPanelHistory] = useState<PanelHistory | null>(null);
-  const [householdAccess, setHouseholdAccess] = useState<HouseholdAccess | null>(null);
-  const [weather, setWeather] = useState<WeatherResponse | null>(null);
-  const [weatherError, setWeatherError] = useState<string | null>(null);
-  const [remoteSession, setRemoteSession] = useState<RemoteSession | null>(null);
-  const [page, setPage] = useState<Page>("overview");
-  const [motionPaused, setMotionPaused] = useState(false);
-  const motionLabel = motionPaused ? "Resume animations" : "Pause animations";
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [installHelpOpen, setInstallHelpOpen] = useState(false);
+  const { session, initialSnapshot, failure, checking, paused, reconnect, retrying, reading } = useHouseholdConnection();
+  const [installHelpOpen, setInstallHelpOpen] = useState(() =>
+    /^\/install(?:\/|$)/.test(window.location.pathname) && !isInstalledApp());
+  useEffect(() => { void prepareBackdrop(); }, []);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [appInstalled, setAppInstalled] = useState(isInstalledApp);
-  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     const capturePrompt = (event: Event) => {
@@ -131,135 +133,100 @@ export default function App() {
     };
   }, []);
 
-  const startInstall = async () => {
-    if (!installPrompt) {
-      setInstallHelpOpen(true);
-      return;
+  const promptInstall = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") setAppInstalled(true);
+    } finally {
+      setInstallPrompt(null);
+      setInstallHelpOpen(false);
     }
-    await installPrompt.prompt();
-    const choice = await installPrompt.userChoice;
-    setInstallPrompt(null);
-    if (choice.outcome === "accepted") setAppInstalled(true);
   };
 
-  useEffect(() => {
-    let active = true;
-    let consecutiveFailures = 0;
-    let timer: number | undefined;
-    const refreshSession = () => api.remoteSession()
-      .then((session) => {
-        if (active) {
-          consecutiveFailures = 0;
-          setRemoteSession(session);
-          setError(null);
-        }
-      })
-      .catch((reason: unknown) => {
-        if (active) {
-          consecutiveFailures += 1;
-          setError(reason instanceof Error ? reason : new Error("Private access could not be checked."));
-          if (consecutiveFailures >= PRIVATE_NETWORK_RETRY_LIMIT && timer !== undefined) {
-            window.clearInterval(timer);
-            timer = undefined;
-          }
-        }
-      });
-    refreshSession();
-    timer = window.setInterval(refreshSession, PRIVATE_NETWORK_RETRY_DELAY_MS);
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearInterval(timer);
-    };
-  }, []);
+  if (failure) {
+    return <PrivateNetworkRecovery failure={failure} checking={checking} paused={paused} reconnect={reconnect} />;
+  }
+  if (session && session.status !== "approved") {
+    return <RemoteAccessGate session={session} checking={checking} reconnect={reconnect} />;
+  }
+  if (!session || !initialSnapshot) {
+    return <LaunchScreen status={reading ? "Loading live readings…" : "Checking private access…"} />;
+  }
+
+  // A new account starts with new data, including all per-page state.
+  return <Dashboard key={JSON.stringify([session.remote, session.login])} remoteSession={session}
+    firstSnapshot={initialSnapshot} retrying={!!retrying} appInstalled={appInstalled} startInstall={() => setInstallHelpOpen(true)}
+    installDialog={installHelpOpen && <InstallHelpDialog onClose={() => setInstallHelpOpen(false)}
+      promptInstall={installPrompt ? promptInstall : null} />} />;
+}
+
+function Dashboard({ remoteSession, firstSnapshot, retrying, appInstalled, startInstall, installDialog }: {
+  remoteSession: RemoteSession;
+  retrying: boolean;
+  firstSnapshot: Snapshot;
+  appInstalled: boolean;
+  startInstall: () => void;
+  installDialog: React.ReactNode;
+}) {
+  const [snapshot, setSnapshot] = useState(firstSnapshot);
+  const [page, setPage] = useState<Page>("overview");
+  const [ready, setReady] = useState(false);
+  const [modelsReady, setModelsReady] = useState(false);
+  const daily = useReadings(api.dayLedger, page === "overview");
+  const forecast = useReadings(api.weather, true, 15 * 60_000);
+  const { data: weather, error: weatherError } = forecast;
+  const recent = useReadings(api.history, page === "overview");
+  const { data: historySummary } = useReadings(api.historySummary, page === "history");
+  const { data: ledger } = useReadings(api.ledger, page === "grid");
+  const { data: panelHistory } = useReadings(api.panelHistory, page === "panels");
+  const { data: householdAccess, replace: setHouseholdAccess } = useReadings(
+    api.householdAccess, !remoteSession.remote, page === "household" ? 5_000 : 20_000,
+  );
+  const daySeries = useReadings(loadDay, page === "history" || (page === "overview" && ready && !!recent.data), 60_000);
+  const [tariff, setTariff] = useState<TariffSettings>({
+    export_credit_per_kwh: null,
+    import_cost_per_kwh: null,
+  });
+  const [nodeStatus, setNodeStatus] = useState<NodeStatus | null>(null);
+
+  const [motionPaused, setMotionPaused] = useState(false);
+  const motionLabel = motionPaused ? "Resume animations" : "Pause animations";
+  const [setupOpen, setSetupOpen] = useState(false);
 
   useEffect(() => {
-    if (!remoteSession || remoteSession.status !== "approved") return;
-    const refreshHistory = () => {
-      api.history().then(setHistory).catch(() => undefined);
-      api.historySummary().then(setHistorySummary).catch(() => undefined);
-      api.ledger().then(setLedger).catch(() => undefined);
-      api.panelHistory().then(setPanelHistory).catch(() => undefined);
-    };
-    const refreshWeather = () => api.weather()
-      .then((nextWeather) => {
-        setWeather(nextWeather);
-        setWeatherError(null);
-      })
-      .catch((reason: unknown) => setWeatherError(reason instanceof Error ? reason.message : "Weather is temporarily unavailable."));
-    let snapshotRetry: number | undefined;
-    let snapshotFailures = 0;
-    const loadSnapshot = () => api.snapshot()
-      .then((nextSnapshot) => {
-        snapshotFailures = 0;
-        setSnapshot(nextSnapshot);
-        setError(null);
-        if (snapshotRetry !== undefined) {
-          window.clearInterval(snapshotRetry);
-          snapshotRetry = undefined;
-        }
-      })
-      .catch((reason: unknown) => {
-        snapshotFailures += 1;
-        setError(reason instanceof Error ? reason : new Error("HelioSlate could not load."));
-        if (snapshotFailures >= PRIVATE_NETWORK_RETRY_LIMIT && snapshotRetry !== undefined) {
-          window.clearInterval(snapshotRetry);
-          snapshotRetry = undefined;
-        }
-      });
-    loadSnapshot();
-    snapshotRetry = window.setInterval(loadSnapshot, PRIVATE_NETWORK_RETRY_DELAY_MS);
-    refreshHistory();
-    refreshWeather();
+    setSnapshot(firstSnapshot);
+  }, [firstSnapshot]);
+
+  useEffect(() => {
+    const maximum = window.setTimeout(() => setReady(true), 1500);
+    return () => window.clearTimeout(maximum);
+  }, []);
+  useEffect(() => {
+    if (!weather && !weatherError) return;
+    let current = true;
+    void prepareScene(weather).then(() => { if (current) setModelsReady(true); });
+    return () => { current = false; };
+  }, [weather, weatherError]);
+  useEffect(() => {
+    if (modelsReady && daily.data) setReady(true);
+  }, [modelsReady, daily.data]);
+
+  useEffect(() => {
     api.tariff().then(setTariff).catch(() => undefined);
     api.nodeStatus().then(setNodeStatus).catch(() => undefined);
-    const refreshAccess = () => {
-      if (!remoteSession.remote) api.householdAccess().then(setHouseholdAccess).catch(() => undefined);
-    };
-    refreshAccess();
     if (window.location.hash === "#settings") setSetupOpen(true);
     const events = new EventSource("/api/v1/events");
-    let eventFailures = 0;
-    events.onmessage = (event) => {
-      eventFailures = 0;
-      setSnapshot(JSON.parse(event.data) as Snapshot);
-    };
-    events.onerror = () => {
-      eventFailures += 1;
-      if (eventFailures >= PRIVATE_NETWORK_RETRY_LIMIT) events.close();
-    };
-    const timer = window.setInterval(refreshHistory, 30_000);
-    const weatherTimer = window.setInterval(refreshWeather, 15 * 60_000);
-    const accessTimer = window.setInterval(refreshAccess, 5_000);
-    return () => {
-      events.close();
-      if (snapshotRetry !== undefined) window.clearInterval(snapshotRetry);
-      window.clearInterval(timer);
-      window.clearInterval(weatherTimer);
-      window.clearInterval(accessTimer);
-    };
-  }, [remoteSession?.remote, remoteSession?.status]);
+    events.onmessage = (event) => setSnapshot(JSON.parse(event.data) as Snapshot);
+    return () => events.close();
+  }, []);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [page]);
 
-  const updated = useMemo(() => timeAgo(snapshot?.generated_at ?? null), [snapshot]);
-
-  if (!remoteSession) {
-    return error instanceof PrivateNetworkUnavailableError
-      ? <PrivateNetworkRecovery />
-      : <main className="loading-screen"><span className="brand-mark"><SunIcon /></span><p>{error?.message || "Checking private access..."}</p></main>;
-  }
-
-  if (remoteSession.remote && remoteSession.status !== "approved") {
-    return <RemoteAccessGate session={remoteSession} />;
-  }
-
-  if (!snapshot) {
-    return error instanceof PrivateNetworkUnavailableError
-      ? <PrivateNetworkRecovery />
-      : <main className="loading-screen"><span className="brand-mark"><SunIcon /></span><p>{error?.message || "Waking HelioSlate…"}</p></main>;
-  }
+  const updated = useMemo(() => timeAgo(snapshot.generated_at), [snapshot]);
 
   const isRemote = remoteSession.remote;
   const visibleNavigation = isRemote
@@ -274,6 +241,7 @@ export default function App() {
     ? nodeStatus.server_name || "Connected to household host"
     : "Collecting for this household";
 
+  if (!ready) return <LaunchScreen status={daily.data ? "Preparing energy flow…" : "Loading the past 24 hours…"} />;
   const household = householdAccess?.household_name || nodeStatus?.server_name || "HelioSlate";
   return (
     <div className={`app-shell${motionPaused ? " motion-paused" : ""}`}>
@@ -337,6 +305,7 @@ export default function App() {
           </div>
         </header>
 
+        {retrying && <p className="readings-notice" role="status">Reconnecting… Showing the last readings.</p>}
         {snapshot.connection.needs_setup && (
           <button className="setup-banner" onClick={() => setSetupOpen(true)}>
             <span><strong>Preview mode</strong> Connect your PVS6 to replace sample readings with live data.</span>
@@ -351,31 +320,41 @@ export default function App() {
           </section>
         )}
 
-        {page === "overview" && (
-          <Overview
-            snapshot={snapshot}
-            history={history}
-            ledger={ledger}
-            householdAccess={householdAccess}
-            weather={weather}
-            weatherError={weatherError}
-            weatherReadOnly={isRemote || nodeStatus?.mode === "client"}
-            onSaveWeather={async (latitude, longitude, label) => {
-              const nextWeather = await api.saveWeatherLocation(latitude, longitude, label);
-              setWeather(nextWeather);
-              setWeatherError(null);
-            }}
-          />
-        )}
-        {page === "history" && <History history={history} collection={historySummary} />}
+        {isRemote && <UpdateNotice installed={appInstalled} startInstall={startInstall}
+          current={!remoteSession.app_version || remoteSession.app_version === packageInfo.version} />}
+
+        <div hidden={page !== "overview"}>
+          <MotionPaused.Provider value={motionPaused || page !== "overview"}>
+            <Overview
+              snapshot={snapshot}
+              history={recent.data}
+              historyError={!!recent.error}
+              today={daily.data?.periods.day}
+              dayError={!!daily.error}
+              reloadDay={daily.refresh}
+              householdAccess={householdAccess}
+              weather={weather}
+              weatherError={weatherError}
+              weatherReadOnly={isRemote || nodeStatus?.mode === "client"}
+              onSaveWeather={async (latitude, longitude, label) => {
+                const nextWeather = await api.saveWeatherLocation(latitude, longitude, label);
+                forecast.replace(nextWeather);
+              }}
+            />
+          </MotionPaused.Provider>
+        </div>
+        {page === "history" && <History collection={historySummary} day={daySeries} />}
         {page === "grid" && (
-          <GridExchange
-            snapshot={snapshot}
-            ledger={ledger}
-            tariff={tariff}
-            readOnly={isRemote}
-            onSaveTariff={async (exportRate, importRate) => setTariff(await api.saveTariff(exportRate, importRate))}
-          />
+          <MotionPaused.Provider value={motionPaused}>
+            <GridExchange
+              snapshot={snapshot}
+              weather={weatherError ? null : weather}
+              ledger={ledger}
+              tariff={tariff}
+              readOnly={isRemote}
+              onSaveTariff={async (exportRate, importRate) => setTariff(await api.saveTariff(exportRate, importRate))}
+            />
+          </MotionPaused.Provider>
         )}
         {page === "panels" && <Panels snapshot={snapshot} history={panelHistory} />}
         {page === "household" && isRemote && (
@@ -396,7 +375,7 @@ export default function App() {
         ))}
       </nav>
 
-      {installHelpOpen && <InstallHelpDialog onClose={() => setInstallHelpOpen(false)} />}
+      {installDialog}
 
       {!isRemote && <SetupDialog
         open={setupOpen}
@@ -410,7 +389,30 @@ export default function App() {
   );
 }
 
-function InstallHelpDialog({ onClose }: { onClose: () => void }) {
+function InstallHelpDialog({ onClose, promptInstall }: {
+  onClose: () => void;
+  promptInstall: (() => Promise<void>) | null;
+}) {
+  const [check, setCheck] = useState<"checking" | "failed" | "ready" | "outdated">("checking");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => { controller.abort(); setCheck("failed"); }, 10000);
+    setCheck("checking");
+    void api.remoteSession(controller.signal).then(session => {
+      if (controller.signal.aborted) return;
+      if (!session.app_version || session.status !== "approved") setCheck("failed");
+      else if (session.app_version === packageInfo.version) setCheck("ready");
+      else {
+        const prefix = "/install/" + encodeURIComponent(session.app_version) + "/";
+        if (window.location.pathname.startsWith(prefix)) setCheck("outdated");
+        else window.location.replace(prefix + Date.now());
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setCheck("failed");
+    }).finally(() => window.clearTimeout(timeout));
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [attempt]);
   const ios = isIOSDevice();
   const android = /Android/i.test(navigator.userAgent);
 
@@ -427,81 +429,117 @@ function InstallHelpDialog({ onClose }: { onClose: () => void }) {
       <section className="install-dialog" role="dialog" aria-modal="true" aria-labelledby="install-title">
         <button className="install-dialog-close" onClick={onClose} aria-label="Close install instructions">×</button>
         <span className="brand-mark"><SunIcon /></span>
-        <p className="eyebrow">Home Screen shortcut</p>
+        <p className="eyebrow">Home Screen app</p>
         <h2 id="install-title">Install HelioSlate</h2>
-        {ios ? (
+        {check === "checking" ? <p role="status">Checking the latest version on your household PC…</p>
+          : check === "failed" ? <>
+            <p role="alert">Couldn’t verify the latest version. Check the private connection and try again.</p>
+            <button className="primary-button install-dialog-done" onClick={() => setAttempt(a => a + 1)}>Try again</button>
+          </> : check === "outdated" ? <>
+            <p>The household PC has a different version. Open the current dashboard before installing.</p>
+            <button className="primary-button install-dialog-done" onClick={() => window.location.replace("/install?check=" + Date.now())}>Load latest version</button>
+          </> : <>
+        <p className="install-confirmed">Version {packageInfo.version} · Verified with your PC</p>
+        {promptInstall ? (
+          <p>Launch HelioSlate from your Home Screen in its own window. It checks for updates each time you connect.</p>
+        ) : ios ? (
           <>
-            <p>Apple requires this final step in Safari. It only takes a moment:</p>
+            <p>Use Safari to add HelioSlate in its own window, without browser controls.</p>
             <ol className="install-steps">
-              <li><b>1</b><span>If this page is not in <strong>Safari</strong>, open it there first.</span></li>
-              <li><b>2</b><span>Tap Safari’s <strong>Share</strong> button—the square with an upward arrow.</span></li>
-              <li><b>3</b><span>Scroll down and tap <strong>Add to Home Screen</strong>.</span></li>
-              <li><b>4</b><span>Tap <strong>Add</strong>. The HelioSlate sun will appear on your Home Screen.</span></li>
+              <li><b>1</b><span>In Safari, tap <strong>Share</strong> (the square with an arrow).</span></li>
+              <li><b>2</b><span>Scroll down and tap <strong>Add to Home Screen</strong>.</span></li>
+              <li><b>3</b><span>Keep <strong>Open as Web App</strong> on if shown, then tap <strong>Add</strong>.</span></li>
             </ol>
           </>
         ) : (
           <>
-            <p>Your browser did not offer its automatic installation window. You can still install HelioSlate from the browser menu:</p>
+            <p>Use the installation option to open HelioSlate in its own window. If it’s already installed, reopen the existing app while connected.</p>
             <ol className="install-steps">
               <li><b>1</b><span>Open the browser menu {android ? <strong>⋮</strong> : <strong>…</strong>}.</span></li>
               <li><b>2</b><span>Choose <strong>{android ? "Install app" : "Install HelioSlate"}</strong> or <strong>Add to Home screen</strong>.</span></li>
-              <li><b>3</b><span>Confirm the installation.</span></li>
+              <li><b>3</b><span>Choose <strong>Install</strong> if offered. A simple shortcut can open a browser tab.</span></li>
             </ol>
           </>
         )}
         <aside className="install-private-note">
-          <strong>Private connection</strong>
-          <span>The icon opens this household’s private dashboard. Keep Tailscale connected when using it away from home.</span>
+          <strong>{ios ? "Replacing an old icon?" : "Private connection"}</strong>
+          <span>{ios ? "Name this one HelioSlate Live. Test it with Tailscale connected before removing the old icon."
+            : "Keep Tailscale connected to load the latest household dashboard."}</span>
         </aside>
-        <button className="primary-button install-dialog-done" onClick={onClose}>Got it</button>
+        <button className="primary-button install-dialog-done" onClick={promptInstall || onClose}>
+          {promptInstall ? "Install HelioSlate" : "Got it"}
+        </button>
+        </>}
       </section>
     </div>
   );
 }
 
-function PrivateNetworkRecovery() {
-  const agent = navigator.userAgent;
-  const isIOS = /iPhone|iPad|iPod/i.test(agent)
-    || (/Macintosh/i.test(agent) && navigator.maxTouchPoints > 1);
-  const isAndroid = /Android/i.test(agent);
-  const installUrl = isIOS
-    ? "https://tailscale.com/download/ios"
-    : isAndroid
-      ? "https://tailscale.com/download/android"
-      : "https://tailscale.com/download";
-  const installLabel = isIOS
-    ? "Install Tailscale for iPhone or iPad"
-    : isAndroid
-      ? "Install Tailscale for Android"
-      : "Download Tailscale";
+type RetryProps = { checking: boolean; reconnect: () => void };
+
+function ReconnectButton({ checking, reconnect }: RetryProps) {
+  return (
+    <button className="primary-button reconnect-button" type="button" onClick={reconnect}
+      disabled={checking} aria-busy={checking}>
+      {checking ? "Checking connection…" : "Reconnect"}
+    </button>
+  );
+}
+
+function PrivateNetworkRecovery({ failure, checking, paused, reconnect }: RetryProps & {
+  failure: ConnectionFailure;
+  paused: boolean;
+}) {
+  const ios = isIOSDevice();
+  const android = /Android/i.test(navigator.userAgent);
+  const privateHost = window.location.hostname.endsWith(".ts.net");
+  const installUrl = ios ? "https://tailscale.com/download/ios"
+    : android ? "https://tailscale.com/download/android" : "https://tailscale.com/download";
+  const titles: Record<ConnectionFailure, string> = {
+    unreachable: "Connection interrupted",
+    identity: "Check your sign-in",
+    busy: "Give it a moment",
+    readings: "Waiting for readings",
+    server: "Couldn’t check access",
+  };
 
   return (
     <main className="loading-screen private-network-screen">
-      <section className="private-network-card" role="alert" aria-live="polite">
+      <section className="private-network-card" aria-labelledby="connection-title">
         <span className="brand-mark"><SunIcon /></span>
-        <p className="eyebrow">Private household connection</p>
-        <h1>Turn on Tailscale</h1>
+        <p className="eyebrow">HelioSlate · Private connection</p>
+        <h1 id="connection-title">{titles[failure]}</h1>
         <p className="private-network-lead">
-          HelioSlate cannot reach the household computer. Open Tailscale on this device,
-          switch it on, and confirm it says <strong>Connected</strong>.
-        </p>
-        <p className="private-network-auto">
-          This page will try reconnecting automatically for about one minute. If it remains open after that,
-          turn on Tailscale and reopen HelioSlate.
+          {failure === "unreachable" && "HelioSlate couldn’t reach the household computer."}
+          {failure === "identity" && "The household computer couldn’t verify your access."}
+          {failure === "busy" && "The household computer received too many requests. Wait a minute before reconnecting."}
+          {failure === "readings" && "Access was verified, but the household computer couldn’t return the latest readings."}
+          {failure === "server" && "The household computer couldn’t complete the access check."}
+          {(privateHost || ios || android) && (failure === "unreachable" || failure === "identity") && (
+            <> Open Tailscale from its own icon. Check that your invited account says <strong>Connected</strong>, then come back here.</>
+          )}
         </p>
         <div className="private-network-actions">
-          <a className="primary-button" href="tailscale://">Open Tailscale</a>
-          <a className="secondary-button" href={installUrl} target="_blank" rel="noreferrer">{installLabel}</a>
+          <ReconnectButton checking={checking} reconnect={reconnect} />
         </div>
+        <p className="private-network-auto" role="status">
+          {checking ? "Checking private access…" : paused ? "Automatic retries paused. Tap Reconnect to try again."
+            : "HelioSlate will check again automatically."}
+        </p>
         <p className="private-network-help">
-          If Tailscale is already connected, make sure the household computer is awake and HelioSlate is running.
+          {ios && privateHost
+            ? "If Tailscale can ping the household computer but Safari cannot open the private address, check for an iCloud Private Relay or DNS conflict before reinstalling."
+            : "Make sure the household computer is awake and HelioSlate is running."}
+          {privateHost && (failure === "unreachable" || failure === "identity") && (
+            <> <a href={installUrl} target="_blank" rel="noreferrer">Download Tailscale</a></>
+          )}
         </p>
       </section>
     </main>
   );
 }
 
-function RemoteAccessGate({ session }: { session: RemoteSession }) {
+function RemoteAccessGate({ session, checking, reconnect }: RetryProps & { session: RemoteSession }) {
   const refused = session.status === "denied" || session.status === "revoked";
   return (
     <main className="remote-gate">
@@ -522,7 +560,8 @@ function RemoteAccessGate({ session }: { session: RemoteSession }) {
         {!session.email_match && session.invited_email && (
           <p className="identity-warning">The signed-in account differs from the invited email. The owner will see both before deciding.</p>
         )}
-        {!refused && <span className="waiting-pulse">Checking approval automatically...</span>}
+        <ReconnectButton checking={checking} reconnect={reconnect} />
+        {!refused && <span className="waiting-pulse">Checking approval automatically…</span>}
       </section>
     </main>
   );
@@ -531,7 +570,10 @@ function RemoteAccessGate({ session }: { session: RemoteSession }) {
 function Overview({
   snapshot,
   history,
-  ledger,
+  historyError,
+  today,
+  dayError,
+  reloadDay,
   householdAccess,
   weather,
   weatherError,
@@ -539,15 +581,18 @@ function Overview({
   onSaveWeather,
 }: {
   snapshot: Snapshot;
-  history: HistorySample[];
-  ledger: HistoryLedger | null;
+  history: HistorySample[] | null;
+  historyError: boolean;
+  today?: HistoryPeriod;
+  dayError: boolean;
+  reloadDay: () => void;
   householdAccess: HouseholdAccess | null;
   weather: WeatherResponse | null;
   weatherError: string | null;
   weatherReadOnly: boolean;
   onSaveWeather: (latitude: number, longitude: number, label: string) => Promise<void>;
 }) {
-  const today = ledger?.periods.day;
+
   const breakdown = energyBreakdown(
     today?.solar_kwh ?? null,
     today?.home_kwh ?? null,
@@ -559,9 +604,13 @@ function Overview({
     : null;
   return (
     <div className="page-grid overview-grid">
-      <PowerFlow snapshot={snapshot} night={weather?.current?.is_day === false && !weather.stale} />
+      <PowerFlow snapshot={snapshot} weather={weatherError ? null : weather} />
       <section className="today-card glass-card">
         <div className="card-heading"><div><p className="eyebrow">Energy summary</p><h2>Past 24 hours</h2></div><HistoryIcon /></div>
+        {dayError ? <p className="readings-notice" role="status">
+          {today ? "Showing the last 24-hour totals." : "Couldn’t load the past 24 hours."}
+          <button onClick={reloadDay}>Retry</button></p>
+          : !today && <p className="readings-notice" role="status">Loading recorded energy…</p>}
         <div className="today-metrics">
           <span><small>Generated</small><strong>{energy(today?.solar_kwh ?? null)}</strong><i className="solar" /></span>
           <span><small>Consumed</small><strong>{energy(today?.home_kwh ?? null)}</strong><i className="home" /></span>
@@ -587,8 +636,10 @@ function Overview({
           </div>
         </div>
       </section>
-      <MiniChart history={history} />
-      <WeatherCard weather={weather} error={weatherError} readOnly={weatherReadOnly} onSave={onSaveWeather} />
+      <MiniChart history={history ?? []} status={historyError ? "Retrying recorded power…" : !history ? "Loading recorded power…" : undefined} />
+      {weather || weatherError
+        ? <WeatherCard weather={weather} error={weatherError} readOnly={weatherReadOnly} onSave={onSaveWeather} />
+        : <section className="weather-card glass-card"><p role="status">Loading local weather…</p></section>}
       {remote?.enabled && remote.remote_url && (
         <section className="overview-share-card glass-card">
           <div className="overview-share-copy">
@@ -605,6 +656,7 @@ function Overview({
               <small>Private family address</small>
               <code>{remote.remote_url}</code>
               <a className="secondary-button" href={remote.remote_url} target="_blank" rel="noreferrer">Open link</a>
+              <a className="secondary-button" href={new URL("/install", remote.remote_url).href} target="_blank" rel="noreferrer">Install latest version</a>
             </div>
           </div>
         </section>
@@ -679,26 +731,15 @@ function EnergyBreakdown({ values, rangeLabel }: { values: EnergyBreakdownValues
   );
 }
 
-function History({ history, collection }: { history: HistorySample[]; collection: HistoryCollectionSummary | null }) {
+function History({ collection, day }: {
+  collection: HistoryCollectionSummary | null;
+  day: ReturnType<typeof useReadings<HistorySeries>>;
+}) {
   const [range, setRange] = useState<HistoryRange>("day");
-  const [series, setSeries] = useState<HistorySeries | null>(null);
-  const [loading, setLoading] = useState(true);
-  const latestHistoryTimestamp = history[history.length - 1]?.timestamp ?? null;
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    api.historySeries(range)
-      .then((result) => {
-        if (current) setSeries(result);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [range, latestHistoryTimestamp]);
+  const week = useReadings(loadWeek, range === "week", 60_000);
+  const month = useReadings(loadMonth, range === "month", 60_000);
+  const year = useReadings(loadYear, range === "year", 60_000);
+  const { data: series, error, refresh } = { day, week, month, year }[range];
   const totals = useMemo(() => {
     if (!series) return null;
     return series.points.reduce(
@@ -755,12 +796,8 @@ function History({ history, collection }: { history: HistorySample[]; collection
         <MetricCard tone="export" label="Sent to grid" value={energy(breakdown.gridExportKwh)} note={rangeText[range]} />
         <MetricCard tone="coverage" label="Coverage" value={coverageText} note={rangeText[range]} />
       </section>
-      <HistoryChart range={range} series={series} loading={loading} onRangeChange={(next) => {
-        if (next !== range) {
-          setSeries(null);
-          setRange(next);
-        }
-      }} />
+      {error && <p role="status" className="readings-notice">Couldn’t refresh history.<button onClick={refresh}>Retry</button></p>}
+      <HistoryChart range={range} series={series} loading={!series} onRangeChange={setRange} />
       <EnergyBreakdown values={breakdown} rangeLabel={rangeText[range]} />
       <section className="glass-card collection-summary-card">
         <span className="collection-summary-icon"><HistoryIcon /></span>
@@ -783,12 +820,14 @@ function History({ history, collection }: { history: HistorySample[]; collection
 
 function GridExchange({
   snapshot,
+  weather,
   ledger,
   tariff,
   readOnly,
   onSaveTariff,
 }: {
   snapshot: Snapshot;
+  weather: WeatherResponse | null;
   ledger: HistoryLedger | null;
   tariff: TariffSettings;
   readOnly: boolean;
@@ -801,6 +840,8 @@ function GridExchange({
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
   const period = ledger?.periods[periodName];
   const { exporting, importing, tone: gridTone, watts, moving } = gridReading(snapshot);
+  const current = moving || (watts === 0 && isCurrent(snapshot, snapshot.flow.grid_import_w)
+    && isCurrent(snapshot, snapshot.flow.grid_export_w));
   const importValue = period?.grid_import_kwh ?? null;
   const exportValue = period?.grid_export_kwh ?? null;
   const periodLabels = {
@@ -885,15 +926,13 @@ function GridExchange({
 
   return (
     <div className="section-page">
-      <section className={`ledger-hero glass-card ${gridTone}`}>
+      <section className={`ledger-hero glass-card grid-exchange-hero ${gridTone}`}>
         <div>
-          <p className="eyebrow">{["live", "demo"].includes(snapshot.connection.state) ? "Power now" : "Last reading"}</p>
+          <p className="eyebrow">{current ? "Power now" : "Last reading"}</p>
           <h2>{exporting ? "Sending surplus to the grid" : importing ? "Drawing power from the grid" : watts == null ? "Waiting for a grid reading" : "Grid balanced"}</h2>
           <p>Energy totals below cover recorded intervals only.</p>
         </div>
-        <div className="exchange-route" aria-hidden="true">
-          <HomeIcon /><span className={moving ? "connected" : ""} /><GridIcon />
-        </div>
+        <GridScene watts={moving ? watts : null} importing={importing} weather={weather} />
         <div className={`grid-reading ${gridTone}`}>
           <small>{exporting ? "Export" : importing ? "Import" : "Grid power"}</small>
           <strong>{power(watts)}</strong>
@@ -1473,19 +1512,7 @@ function Household({
   }
 
   function openEmailDraft(provider: "gmail" | "outlook" | "yahoo" | "default") {
-    if (!emailDraft) return;
-    const to = encodeURIComponent(emailDraft.to);
-    const subject = encodeURIComponent(emailDraft.subject);
-    const body = encodeURIComponent(emailDraft.body);
-    const target = provider === "gmail"
-      ? `https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${subject}&body=${body}`
-      : provider === "outlook"
-        ? `https://outlook.live.com/mail/0/deeplink/compose?to=${to}&subject=${subject}&body=${body}`
-        : provider === "yahoo"
-          ? `https://compose.mail.yahoo.com/?to=${to}&subject=${subject}&body=${body}`
-          : emailDraft.mailtoUrl;
-    if (provider === "default") window.location.href = target;
-    else window.open(target, "_blank", "noopener,noreferrer");
+    openMailDraft(emailDraft, provider);
   }
 
   async function copyEmailDraft() {
@@ -1508,19 +1535,7 @@ function Household({
     }
   }
 
-  async function removeLegacyEmailCredential() {
-    setWorking("remove-email");
-    setMessage("");
-    try {
-      await api.removeEmailIntegration();
-      await onRefresh();
-      setMessage("The stored email credential was removed. Invitation drafts remain available.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The stored email credential could not be removed.");
-    } finally {
-      setWorking("");
-    }
-  }
+
 
   async function cancelInvitation(invitationId: string) {
     setWorking(invitationId);
@@ -1594,6 +1609,12 @@ function Household({
         </div>
         <span className="access-role owner">Owner &amp; host</span>
       </section>
+
+      {(remoteMembers.length > 0 || access.integrations?.email_configured) && (
+        <ViewerUpdates members={remoteMembers} enabled={Boolean(remote?.enabled && remote.remote_url && access.owner)}
+          integrations={access.integrations} onRefresh={onRefresh} working={working}
+          onRevoke={revoke} timeAgo={timeAgo} />
+      )}
 
       <section className="access-section glass-card remote-access-card">
         <div className="card-heading">
@@ -1719,12 +1740,7 @@ function Household({
             <span className="draft-delivery-mark">NO EMAIL PASSWORD</span>
             <div><strong>You stay in control of Send</strong><p>HelioSlate prepares the invitation. After creating it below, choose your email provider, review the populated draft, and press Send yourself.</p></div>
           </div>
-          {access.integrations?.email_configured && (
-            <div className="legacy-email-warning">
-              <div><strong>Legacy automatic sender is still stored</strong><small>{access.integrations.smtp_sender} will no longer be used by dashboard invitations.</small></div>
-              <button className="secondary-button" disabled={working === "remove-email"} onClick={removeLegacyEmailCredential}>{working === "remove-email" ? "Removing…" : "Remove stored credential"}</button>
-            </div>
-          )}
+
         </section>
       )}
 
@@ -1841,7 +1857,7 @@ function Household({
               <article className="access-row" key={`remote-session-${session.id}`}>
                 <span className="device-avatar approved"><HouseholdIcon /></span>
                 <div>
-                  <strong>{session.device_label.replace(" - ", " · ")}</strong>
+                  <strong>{session.device_label.replaceAll(" - ", " · ")}</strong>
                   <small>{session.role === "owner" ? "Owner" : session.display_name || session.login} · {session.active ? "Seen just now" : `Last seen ${timeAgo(session.last_seen_at)}`}</small>
                 </div>
                 <span className={`member-source ${session.active ? "active" : ""}`}>{session.active ? "Online" : "Tailscale"}</span>
@@ -1864,27 +1880,7 @@ function Household({
         )}
       </section>
 
-      {!!remoteMembers.length && (
-        <section className="access-section glass-card">
-          <div className="card-heading">
-            <div><p className="eyebrow">Approved accounts</p><h2>Household viewers</h2></div>
-            <span className="subtle">{remoteMembers.length} authorized</span>
-          </div>
-          <div className="access-list">
-            {remoteMembers.map((member) => (
-              <article className="access-row" key={`remote-member-${member.id}`}>
-                <span className="device-avatar approved"><HouseholdIcon /></span>
-                <div>
-                  <strong>{member.display_name || member.login}</strong>
-                  <small>{member.login}{member.last_seen_at ? ` · Last seen ${timeAgo(member.last_seen_at)}` : ""}</small>
-                </div>
-                <span className="member-source">Google</span>
-                <button className="text-danger" disabled={working === member.id} onClick={() => revoke(member.id, member.display_name || member.login || "viewer")}>Revoke</button>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
+
 
       {!!access.audit.length && (
         <section className="access-section glass-card audit-card">

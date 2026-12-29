@@ -7,7 +7,7 @@ def test_recursive_redaction_removes_sensitive_keys_and_values() -> None:
         "nested": {
             "authorization": "Basic Zm9vOmJhcg==",
             "message": r"C:\Users\someone\capture.json",
-            "mac": "00:22:F2:13:85:54",
+            "mac": "02:00:00:00:00:01",
         },
     }
     cleaned = redact(payload)
